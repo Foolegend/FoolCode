@@ -1,184 +1,146 @@
-# FoolCode for VS Code
+# VS Code 版 FoolCode
 
-A VS Code extension that gives FoolCode a native chat panel: streaming
-replies, an inline timeline of every tool call, and permission prompts that
-appear right inside the editor.
+一个给 FoolCode 提供原生聊天面板的 VS Code 扩展：流式回复、每次工具调用的内联时间线，
+以及直接出现在编辑器里的权限提示。
 
-The extension ships its own FoolCode CLI. It launches the bundled CLI in SDK
-(stream-json) mode and renders the conversation — the extension never runs the
-FoolCode sources from a local checkout.
+扩展自带 FoolCode CLI。它以 SDK（stream-json）模式启动内置的 CLI 并渲染整个对话 ——
+扩展绝不会从本地 checkout 运行 FoolCode 源码。
 
-## Features
+## 功能
 
-- **Chat panel** in the right-side **secondary sidebar**, or as an editor tab
-  (`FoolCode: Open Chat in Editor Tab`). Both surfaces share the same session
-  and transcript. There is no separate left activity-bar panel.
-- The header mirrors the agent-picker layout: a **Chat** title, a `FoolCode`
-  mode dropdown (`FoolCode`, `· Accept edits`, `· Plan`, `· Bypass`), an
-  open-in-editor-tab button, and a new-session button.
-- **Streaming text** from the model, rendered as GFM Markdown via the bundled
-  `marked` (tables, task lists, headings, lists, code fences, links). Raw HTML
-  from the model is sanitized before insertion.
-- **Execution timeline**: every `tool_use` becomes a card showing the tool, a
-  one-line summary of its input, a running/done/error indicator, and expandable
-  input/result details. File-oriented tools get an **Open** button that jumps to
-  the file in the editor.
-- **Changed-files summary**: a collapsible `N files · +A -R` bar above the
-  composer tracks files touched by `Edit` / `Write` / `MultiEdit` /
-  `NotebookEdit` during the conversation. Expand it for the file list, then
-  click a file to open a diff of that file's **session changes**: the baseline
-  is the content the file had before the agent's first edit in this session,
-  so the diff matches the counts in the list instead of mixing in your own
-  uncommitted work. Each row has **Accept** / **Reject** buttons, and the
-  header has **Accept all** / **Reject all**. Accept keeps the change and
-  makes it the file's new baseline, so the file stops showing differences and
-  later edits to it are measured against what was accepted. An open diff
-  re-reads that baseline, so accepting a file empties its diff right away
-  instead of leaving the old snapshot on screen. Reject restores
-  the file from the CLI's file-history checkpoint (deleting files created
-  during the session); this needs a session started with the updated
-  extension so checkpointing is enabled. Line counts are estimated from the
-  edit inputs; denied or failed edits are excluded. Opening a changed file
-  (including the diff editor) also shows per-hunk **✓ Accept change** /
-  **✕ Reject change** CodeLens actions. The extension enables
-  `diffEditor.codeLens` in user settings (VS Code hides CodeLens in diff
-  editors by default) so those actions stay visible there.
-- **Inline permission prompts** for tools that need approval. Choose *Allow*,
-  *Always allow* (when the CLI offers a persistent rule), or *Deny*.
-- **Interactive questions**: when the agent calls `AskUserQuestion`, the card
-  renders the choices (single- or multi-select, plus a free-text *Other*
-  field) instead of a raw JSON Allow/Deny prompt. Submitted answers are merged
-  into the tool input as `answers`, which is where the CLI reads them.
-- **Permission mode switcher** in the header (`Ask`, `Accept edits`, `Plan`,
-  `Bypass`). Changes apply to the running session immediately.
-- **Stop** button. It sends the SDK `interrupt`; if the CLI does not
-  acknowledge within 3.5 s, the extension force-stops the process, reports a
-  notice, and re-enables Send (the next message starts a new session).
-- **Send stays available while the CLI is starting in the background** (for
-  example when the slash menu primes the session). Only an in-flight turn
-  disables Send; the status returns to Idle when the command list arrives.
-- **New session** button; the conversation transcript is replayed if the view
-  is rebuilt.
-- **Session history**: the header's ⟲ button (or the `FoolCode: Resume
-  Session` command) lists the CLI's saved sessions for the current working
-  directory and replays the selected transcript. A trash button (or
-  `FoolCode: Delete Saved Sessions`) removes one or more saved transcripts
-  and their file-history snapshots after a confirmation prompt. Resuming a
-  session replays its transcript in the chat and relaunches the CLI with
-  `--resume` so context continues from where it left off.
-- **Multi-turn**: one long-lived CLI process per session, so context is kept
-  between messages.
-- **Paste images**: paste PNG/JPEG/GIF/WebP into the composer. Up to 5 images
-  per message, 5 MB each; thumbnails are shown before sending and in the
-  transcript. Images are sent as Anthropic `image` content blocks, so the
-  configured model/provider must support vision.
-- **Slash menu**: type `/` in the composer to search the commands and skills
-  the CLI exposes (built-ins plus `<workspace>/.fool/commands`,
-  `<workspace>/.fool/skills`, and `~/.fool/...`). Items show their
-  description/argument hint; Enter/Tab inserts `/<name> `. The list comes from
-  the SDK `initialize` control request, so it is available before the first
-  model turn.
-- **Self-contained CLI**: the VSIX ships `bundled/foolcode.js` — the whole
-  FoolCode CLI (including `compat/preload.ts`) compiled into one file. No
-  source checkout or `node_modules` is required; Bun is the only runtime
-  dependency. The extension always runs this bundled CLI.
-- **IDE integration** through a built-in MCP server (`ide`):
-  - `mcp__ide__getDiagnostics` exposes VS Code language diagnostics to the
-    agent; the extension also appends a short system prompt telling the model
-    to check diagnostics after edits.
-  - `Edit` / `Write` tool calls open a read-only diff tab preview
-    (`FoolCode: <file> (proposed)`), and every edit card has a **Diff** button.
-  - The active editor selection is attached to outgoing messages as a
-    `<vscode_selection>` context block.
-  - The IDE server is registered in `~/.fool/ide/<port>.lock`, so the normal
-    interactive FoolCode CLI in a VS Code terminal can connect to it too.
-  - Interactive `openDiff` tabs (used by the REPL) get **Accept** / **Reject**
-    buttons in the editor title bar.
+- **聊天面板**位于右侧的**副边栏（secondary sidebar）**，也可以作为编辑器标签页打开
+  （`FoolCode: Open Chat in Editor Tab`）。两种界面共用同一个会话与记录。没有单独的左侧
+  活动栏面板。
+- 顶部栏复刻了 agent 选择器的布局：**Chat** 标题、`FoolCode` 模式下拉框
+  （`FoolCode`、`· Accept edits`、`· Plan`、`· Bypass`）、在编辑器标签页中打开的按钮，
+  以及新建会话按钮。
+- **流式文本**：模型输出以 GFM Markdown 渲染（借助内置的 `marked`，支持表格、任务列表、
+  标题、列表、代码块、链接）。模型返回的原始 HTML 在插入前会被净化。
+- **执行时间线**：每个 `tool_use` 都会变成一张卡片，显示工具名、输入的单行摘要、
+  运行中/完成/出错状态指示，以及可展开的输入与结果详情。涉及文件的工具带 **Open**
+  按钮，可在编辑器中跳转到该文件。
+- **改动文件汇总**：输入框上方有一条可折叠的 `N 个文件 · +A -R` 栏，统计本轮对话中
+  `Edit` / `Write` / `MultiEdit` / `NotebookEdit` 触碰过的文件。展开可看文件列表，点击
+  某个文件会打开该文件**本次会话改动**的 diff：基线是智能体在本会话中首次编辑之前
+  文件的内容，所以 diff 与列表里的行数统计一致，不会混入你自己尚未提交的工作。
+  每一行都有 **Accept** / **Reject** 按钮，顶部还有 **Accept all** / **Reject all**。
+  Accept 会保留改动并把它设为文件的新基线，于是该文件不再显示差异，之后对它的编辑
+  也以已接受的内容为基准计算。打开中的 diff 会重新读取该基线，所以接受后 diff 会立刻
+  清空，而不是把旧快照留在屏幕上。Reject 会从 CLI 的文件历史检查点恢复文件（会话期间
+  新建的文件会被删除）；这要求会话是在更新后的扩展中启动的，这样检查点才会启用。
+  行数是根据编辑输入估算的，被拒绝或失败的编辑不计入。打开改动文件（包括 diff 编辑器）
+  时还会出现按 hunk 的 **✓ Accept change** / **✕ Reject change** CodeLens 操作。
+  扩展会在用户设置中开启 `diffEditor.codeLens`（VS Code 默认在 diff 编辑器里隐藏
+  CodeLens），以保证这些操作可见。
+- **内联权限提示**：需要审批的工具会弹出提示，可选择 *Allow*、*Always allow*
+  （当 CLI 提供持久化规则时）或 *Deny*。
+- **交互式提问**：当智能体调用 `AskUserQuestion` 时，卡片会渲染出选项（单选或多选，
+  外加一个自由文本的 *Other* 输入框），而不是原始 JSON 的 Allow/Deny 提示。提交的答案
+  会以 `answers` 合并进工具输入，CLI 正是在那里读取它们。
+- **权限模式切换器**位于顶部栏（`Ask`、`Accept edits`、`Plan`、`Bypass`）。切换会立即
+  作用于正在运行的会话。
+- **Stop** 按钮。它会发送 SDK 的 `interrupt`；如果 CLI 在 3.5 秒内没有确认，扩展会强制
+  结束进程、给出提示，并重新启用 Send（下一条消息会开启新会话）。
+- **CLI 在后台启动时 Send 依然可用**（例如斜杠菜单在预热会话时）。只有正在进行的这一轮
+  会禁用 Send；命令列表到达后状态会回到 Idle。
+- **新建会话**按钮；视图重建时会重放已有对话记录。
+- **会话历史**：顶部栏的 ⟲ 按钮（或 `FoolCode: Resume Session` 命令）会列出当前工作
+  目录下 CLI 保存的会话，并重放选中的记录。垃圾桶按钮（或
+  `FoolCode: Delete Saved Sessions`）在确认后删除一条或多条记录及其文件历史快照。
+  恢复会话会在聊天里重放记录，并用 `--resume` 重新启动 CLI，让上下文从中断处继续。
+- **多轮对话**：一个会话对应一个长驻的 CLI 进程，因此上下文会在多轮消息之间保留。
+- **粘贴图片**：在输入框粘贴 PNG/JPEG/GIF/WebP。每条消息最多 5 张图，单张不超过 5 MB；
+  发送前和记录中都会显示缩略图。图片以 `image` 内容块发送，所以配置的
+  模型/供应商必须支持视觉能力。
+- **斜杠菜单**：在输入框输入 `/` 即可搜索 CLI 暴露的命令与技能（内置命令，加上
+  `<workspace>/.fool/commands`、`<workspace>/.fool/skills` 和 `~/.fool/...`）。条目会显示
+  描述/参数提示；按 Enter/Tab 插入 `/<name> `。列表来自 SDK 的 `initialize` 控制请求，
+  因此在第一次模型调用前就已经可用。
+- **自包含的 CLI**：VSIX 内置 `bundled/foolcode.js` —— 整个 FoolCode CLI（含
+  `compat/preload.ts`）编译成一个文件。不需要源码 checkout，也不需要 `node_modules`；
+  Bun 是唯一的运行时依赖。扩展始终运行这个内置 CLI。
+- **IDE 集成**，通过内置的 MCP 服务器（`ide`）实现：
+  - `mcp__ide__getDiagnostics` 把 VS Code 的语言诊断暴露给智能体；扩展还会追加一小段
+    系统提示，告诉模型在编辑之后检查诊断。
+  - `Edit` / `Write` 工具调用会打开只读的 diff 标签页预览（`FoolCode: <file> (proposed)`），
+    每张编辑卡片上还带 **Diff** 按钮。
+  - 当前编辑器中选中的文本会作为 `<vscode_selection>` 上下文块附加到发出的消息上。
+  - IDE 服务器注册在 `~/.fool/ide/<port>.lock`，因此在 VS Code 终端里运行的普通交互式
+    FoolCode CLI 也能连上它。
+  - 交互式 `openDiff` 标签页（REPL 使用）在编辑器标题栏上有 **Accept** / **Reject** 按钮。
 
-## Install
+## 安装
 
-Build the `.vsix` (see below), then either:
+先构建 `.vsix`（见下文），然后二选一：
 
-- VS Code → Extensions → `…` → **Install from VSIX…**, or
+- VS Code → Extensions → `…` → **Install from VSIX…**，或
 - `code --install-extension vscode-extension/foolcode-vscode-0.4.3.vsix`
 
-## Session history
+## 会话历史
 
-The CLI persists every conversation under
-`~/.fool/projects/<sanitized-cwd>/<session-id>.jsonl` (or
-`$FOOL_CONFIG_DIR/projects/...`). The extension reads those same files, so
-sessions started in the interactive REPL or another VS Code window are
-visible here too.
+CLI 会把每次对话持久化到 `~/.fool/projects/<sanitized-cwd>/<session-id>.jsonl`
+（或 `$FOOL_CONFIG_DIR/projects/...`）。扩展读取的是同一批文件，所以在交互式 REPL 或
+另一个 VS Code 窗口里开启的会话在这里同样可见。
 
-- Click **⟲** in the chat header, or run **FoolCode: Resume Session** from the
-  Command Palette. The picker lists the 30 most recent sessions for the
-  current working directory (newest first) with their first prompt / title
-  and age.
-- Selecting a session replays its transcript into the chat, then starts the
-  CLI with `--resume <transcript path>`. The resumed process keeps the
-  conversation's context and appends new turns to the same file.
-- **New session** (＋) starts over and leaves the old transcript on disk.
-- **Delete sessions**: click the trash icon in the header (or run
-  **FoolCode: Delete Saved Sessions**), pick one or more sessions in the
-  multi-select list, and confirm. This removes both the `.jsonl` transcripts
-  and `~/.fool/file-history/<session-id>/` snapshots. If a deleted session is
-  the one currently running, the chat is reset first.
-- Transcripts larger than 16 MB replay only the most recent portion to keep
-  the view responsive.
+- 点击聊天顶部的 **⟲**，或在命令面板执行 **FoolCode: Resume Session**。选择器列出当前
+  工作目录下最近 30 个会话（最新在前），并显示它们的首条提示/标题与存在时长。
+- 选中某个会话会把它的记录重放进聊天，然后用 `--resume <记录路径>` 启动 CLI。恢复后的
+  进程会保留该对话的上下文，并把新的轮次追加到同一个文件。
+- **新建会话**（＋）会重新开始，旧记录仍留在磁盘上。
+- **删除会话**：点击顶部的垃圾桶图标（或执行 **FoolCode: Delete Saved Sessions**），
+  在多选列表里选一个或多个会话并确认。这会同时删除 `.jsonl` 记录和
+  `~/.fool/file-history/<session-id>/` 快照。如果删除的正是当前正在运行的会话，会先把
+  聊天重置。
+- 超过 16 MB 的记录只会重放最近的一段，以保证视图响应速度。
 
-## Configure
+## 配置
 
-| Setting | Default | Meaning |
+| 设置项 | 默认值 | 说明 |
 | --- | --- | --- |
-| `foolcode.workingDirectory` | first workspace folder | Directory the agent works in. |
-| `foolcode.bunPath` | `bun` | Bun executable. On Windows the extension resolves npm's `bun.cmd` shim automatically. |
-| `foolcode.permissionMode` | `default` | CLI permission mode. Also switchable in the chat header. |
-| `foolcode.envFile` | auto | Optional `.env` with credentials. When unset the extension looks in the working directory, then in the workspace folders, then `~/.fool/.env`. Model routing can also live in `~/.fool/settings.json` under `"env"` (upstream `ANTHROPIC_*` names); the extension does not force `FOOL_CODE_PROVIDER_MANAGED_BY_HOST`, so settings apply. |
-| `foolcode.extraArgs` | `[]` | Extra CLI arguments. |
-| `foolcode.preferredLocation` | `secondarySidebar` | Where `FoolCode: Open Chat` opens: the right sidebar or an editor tab. |
-| `foolcode.includeSelection` | `true` | Attach the active editor selection to outgoing messages. |
-| `foolcode.showEditDiff` | `true` | Open a diff preview tab when the agent proposes an `Edit` / `Write`. |
-| `foolcode.registerAsIde` | `true` | Write `~/.fool/ide/<port>.lock` so the FoolCode CLI can discover this extension as an IDE. Reload required. |
+| `foolcode.workingDirectory` | 第一个工作区文件夹 | 智能体工作的目录。 |
+| `foolcode.bunPath` | `bun` | Bun 可执行文件。在 Windows 上扩展会自动解析 npm 的 `bun.cmd` shim。 |
+| `foolcode.permissionMode` | `default` | CLI 权限模式。也可以在聊天顶部栏切换。 |
+| `foolcode.envFile` | 自动 | 可选，凭据用的 `.env`。未设置时扩展依次查找工作目录、各工作区文件夹、`~/.fool/.env`。模型路由也可以放在 `~/.fool/settings.json` 的 `"env"` 块里（使用 `ANTHROPIC_*` 原始变量名）；扩展不会强制设置 `FOOL_CODE_PROVIDER_MANAGED_BY_HOST`，所以 settings 依然生效。 |
+| `foolcode.extraArgs` | `[]` | 额外的 CLI 参数。 |
+| `foolcode.preferredLocation` | `secondarySidebar` | `FoolCode: Open Chat` 打开的位置：右侧边栏或编辑器标签页。 |
+| `foolcode.includeSelection` | `true` | 把当前编辑器选区附加到发出的消息上。 |
+| `foolcode.showEditDiff` | `true` | 当智能体提出 `Edit` / `Write` 时打开 diff 预览标签页。 |
+| `foolcode.registerAsIde` | `true` | 写入 `~/.fool/ide/<port>.lock`，让 FoolCode CLI 能发现这个扩展作为 IDE。需要重载窗口。 |
 
-On first activation the extension seeds a model-config template into the CLI's
-global settings (`~/.fool/settings.json`, or `$FOOL_CONFIG_DIR/settings.json`)
-when no credentials are found in that file, the process environment, or any
-`.env` the extension would load. A notification then asks you to replace the
-placeholder `env.ANTHROPIC_AUTH_TOKEN`. The sample targets MiniMax's
-Anthropic-compatible endpoint; adjust `ANTHROPIC_BASE_URL` and the model IDs
-for another provider. Existing non-empty values are never overwritten, and the
-file is written with mode `0600`.
+首次激活时，如果在该文件、进程环境或扩展会加载的任何 `.env` 里都没找到凭据，扩展会把
+一份模型配置模板写入 CLI 的全局设置（`~/.fool/settings.json`，或
+`$FOOL_CONFIG_DIR/settings.json`）。随后会弹出一条通知，请你去替换占位的
+`env.ANTHROPIC_AUTH_TOKEN`。示例默认指向 MiniMax 提供的兼容端点；换成别的供应商时
+请调整 `ANTHROPIC_BASE_URL` 和模型 ID。已有的非空值永远不会被覆盖，文件以 `0600`
+权限写入。
 
-The template also sets `FOOL_CODE_AUTO_COMPACT_WINDOW` to `1000000`, an upper
-bound on the auto-compact threshold in tokens. It is a cap, not a floor: the
-CLI applies `min(model context window, FOOL_CODE_AUTO_COMPACT_WINDOW)`, so it
-never inflates a smaller window and only keeps a 1M+ context model from
-compacting early. Adjust or remove it in `settings.json` to match your model.
+模板还会把 `FOOL_CODE_AUTO_COMPACT_WINDOW` 设为 `1000000`，这是自动压缩阈值的 token
+上限。它是上限而非下限：CLI 取 `min(模型上下文窗口, FOOL_CODE_AUTO_COMPACT_WINDOW)`，
+因此不会把更小的窗口撑大，只是避免 1M+ 上下文的模型过早压缩。请在 `settings.json`
+里按自己的模型调整或删除它。
 
-If the repository cannot be found, a banner appears in the chat with a
-**Select repository** button.
+如果找不到内置的 CLI，聊天区会出现一条提示横幅，告诉你重新安装扩展。
 
 ## Ubuntu / WSL / Remote-SSH
 
-The VSIX is self-contained (it bundles the FoolCode CLI), so a remote Ubuntu
-needs only Bun and a credentials source:
+VSIX 是自包含的（内置了 FoolCode CLI），所以远端 Ubuntu 只需要 Bun 和一个凭据来源：
 
-1. Install Bun once inside the remote:
+1. 在远端安装一次 Bun：
 
    ```bash
    curl -fsSL https://bun.sh/install | bash
    ```
 
-2. Install the VSIX **inside the remote window**:
+2. 在**远端窗口内**安装 VSIX：
    Extensions → `…` → **Install from VSIX…** →
-   `…/vscode-extension/foolcode-vscode-0.4.3.vsix`.
+   `…/vscode-extension/foolcode-vscode-0.4.3.vsix`。
 
-3. Provide model credentials, either:
-   - `~/.fool/settings.json` under `"env"` (upstream `ANTHROPIC_*` names). Do
-     not set `FOOL_CODE_PROVIDER_MANAGED_BY_HOST` in that case; or
-   - a `.env` file and point `foolcode.envFile` at it.
+3. 提供模型凭据，二选一：
+   - `~/.fool/settings.json` 的 `"env"` 块（使用 `ANTHROPIC_*` 原始变量名）。这种情况下
+     不要设置 `FOOL_CODE_PROVIDER_MANAGED_BY_HOST`；或
+   - 一个 `.env` 文件，并把 `foolcode.envFile` 指向它。
 
-4. Suggested remote workspace settings:
+4. 推荐的远端工作区设置：
 
    ```json
    {
@@ -187,7 +149,7 @@ needs only Bun and a credentials source:
    }
    ```
 
-## How it works
+## 工作原理
 
 ```
 VS Code webview (chat UI)
@@ -195,7 +157,7 @@ VS Code webview (chat UI)
 ChatViewProvider (extension host)
         │  child_process + NDJSON
 FoolCode CLI
-  bun run --preload compat/preload.ts src/entrypoints/cli.tsx
+  bun bundled/foolcode.js
     --print --verbose
     --input-format stream-json --output-format stream-json
     --include-partial-messages
@@ -208,77 +170,67 @@ IdeServer (extension host, no dependencies)
   getDiagnostics / openFile / openDiff / close_tab / closeAllDiffTabs
 ```
 
-- User turns are written to stdin as `{"type":"user", ...}` NDJSON messages.
-- stdout carries `system`, `assistant`, `user`, `stream_event`, `result`, and
-  `control_request` messages. `can_use_tool` control requests become the
-  permission cards; the answer is written back as `control_response`.
-- `set_permission_mode` / `interrupt` control requests handle the header
-  switcher and the Stop button.
-- The CLI's stderr is streamed to the **FoolCode** output channel.
-- The SSE MCP server runs in the extension host on a random
-  `127.0.0.1` port. It also broadcasts `selection_changed` notifications and
-  writes the IDE lockfile, so the CLI's own IDE client discovers it.
+- 用户轮次以 `{"type":"user", ...}` NDJSON 消息写入 stdin。
+- stdout 承载 `system`、`assistant`、`user`、`stream_event`、`result` 和
+  `control_request` 消息。`can_use_tool` 控制请求会变成权限卡片；答复则以
+  `control_response` 写回。
+- `set_permission_mode` / `interrupt` 控制请求分别处理顶部栏切换器和 Stop 按钮。
+- CLI 的 stderr 会流式输出到 **FoolCode** 输出通道。
+- SSE MCP 服务器在扩展宿主中运行于随机的 `127.0.0.1` 端口。它还会广播
+  `selection_changed` 通知并写入 IDE 锁文件，让 CLI 自带的 IDE 客户端能发现它。
 
-## Development
+## 开发
 
-No build step — the extension is plain CommonJS plus a vanilla webview.
+无需构建步骤 —— 扩展就是普通 CommonJS 加一个原生 webview。
 
 ```bash
-# one-click build: bun install (if needed) + CLI bundle + VSIX
+# 一键构建：bun install（如需要）+ CLI bundle + VSIX
 bun vscode-extension/scripts/package.ts
 
-# same, then install it into VS Code
+# 同上，然后装进 VS Code
 bun vscode-extension/scripts/package.ts --install
 
-# reuse an existing bundled/foolcode.js
+# 复用已有的 bundled/foolcode.js
 bun vscode-extension/scripts/package.ts --skip-bundle
 
-# wrappers: package.sh (Unix) / package.ps1 (Windows), or from the extension:
+# 包装脚本：package.sh（Unix）/ package.ps1（Windows），或在扩展目录里执行：
 bun run --cwd vscode-extension package
 
-# protocol test for the SSE MCP server (fake VS Code host)
+# SSE MCP 服务器的协议测试（模拟 VS Code 宿主）
 node vscode-extension/test/ideServer.test.js
 
-# real CLI <-> extension MCP connection + permission round trip
+# 真实 CLI <-> 扩展的 MCP 连接 + 权限往返
 bun run vscode-extension/test/mock-write.ts &
 node vscode-extension/test/session.test.js
-node vscode-extension/test/bundle.test.js   # bundled CLI, empty cwd
+node vscode-extension/test/bundle.test.js   # 内置 CLI，空工作目录
 node vscode-extension/test/ideCli.test.js
 ```
 
-`package.ts` reads the version from `vscode-extension/package.json`, writes
-`vscode-extension/foolcode-vscode-<version>.vsix`, and prints the result.
-`npm run bundle` / `scripts/build-bundle.sh` still exists for rebuilding only
-the CLI bundle.
+`package.ts` 从 `vscode-extension/package.json` 读取版本号，产出
+`vscode-extension/foolcode-vscode-<version>.vsix` 并打印结果。
+`npm run bundle` / `scripts/build-bundle.sh` 仍可用于只重新构建 CLI bundle。
 
-The tests cover: SSE transport and MCP handshake, lockfile lifecycle,
-`getDiagnostics`, selection notifications, CLI launch, streaming events, a
-`can_use_tool` round trip, the approved tool actually running, a second turn on
-the same process, and the real CLI reporting `{"name":"ide","status":"connected"}`.
+测试覆盖：SSE 传输与 MCP 握手、锁文件生命周期、`getDiagnostics`、选区通知、CLI 启动、
+流式事件、一次 `can_use_tool` 往返、被批准的工具确实执行、同一进程上的第二轮对话，
+以及真实 CLI 上报 `{"name":"ide","status":"connected"}`。
 
-## Known limitations
+## 已知限制
 
-- The chat panel is a webview; it does not reuse VS Code's built-in chat UI.
-- Accept in the changed-files list only decides the agent's changes: it does
-  not commit or stage them. VS Code's own git decorations compare the working
-  tree with `HEAD`, so they keep marking the file as changed until the change
-  is committed. The extension's diff (an already-open diff tab refreshes with
-  it) and CodeLens actions use the session baseline and stop showing the
-  accepted change.
-- `executeCode` (Jupyter) is exposed for protocol parity but returns an error.
-- Interactive `openDiff` tabs accept on close (the CLI treats a closed tab as
-  accepted) or via the Accept/Reject title buttons.
-- Pasted images are sent to the model as base64 image blocks; if the configured
-  provider/model does not support vision, the CLI reports the API error.
-- Resumed-session replay restores text and tool events; pasted images are not
-  re-rendered from the transcript yet.
-- The slash menu inserts `/<name> `; argument hints are displayed but not
-  enforced. Commands/skills available only in the interactive REPL (not in
-  SDK/print mode) will not appear.
-- If the official `anthropic.claude-code` extension is also installed, both
-  write IDE lockfiles. Auto-connect may ask you to pick one; disable
-  `foolcode.registerAsIde` to keep only the official extension discoverable.
-- The bundled CLI is a compiled copy of the FoolCode sources. Features that read
-  files relative to the original source tree (some skill docs/assets) may be
-  reduced in bundled mode.
-- Bun is still required to execute the bundle.
+- 聊天面板是 webview；它不复用 VS Code 内置的聊天 UI。
+- 改动文件列表里的 Accept 只决定智能体的改动：它不会 commit，也不会 stage。VS Code
+  自己的 git 装饰是把工作区与 `HEAD` 比较，因此在你提交之前会一直把该文件标记为已
+  修改。扩展的 diff（已打开的 diff 标签页会随之刷新）和 CodeLens 操作使用的是会话
+  基线，接受之后就不再显示该改动。
+- `executeCode`（Jupyter）为了协议对齐而暴露，但调用会返回错误。
+- 交互式 `openDiff` 标签页可以在关闭时接受（CLI 把关闭视为接受），也可以用标题栏上的
+  Accept/Reject 按钮。
+- 粘贴的图片以 base64 图片块发送给模型；如果配置的供应商/模型不支持视觉能力，CLI 会
+  报告 API 错误。
+- 恢复会话的重放会还原文本和工具事件；粘贴的图片暂时还不会从记录里重新渲染。
+- 斜杠菜单插入的是 `/<name> `；参数提示只展示，不做强制校验。仅在交互式 REPL（而非
+  SDK/print 模式）中可用的命令/技能不会出现。
+- 如果同时安装了官方的 `anthropic.claude-code` 扩展，两者都会写 IDE 锁文件。自动连接
+  可能会让你选一个；关闭 `foolcode.registerAsIde` 可以只保留官方扩展可被发现。
+- 内置 CLI 是 FoolCode 源码的编译副本。那些读取相对于原始源码树的文件的功能（部分
+  技能文档/资源）在 bundle 模式下可能受限。
+- 执行 bundle 仍然需要 Bun。
