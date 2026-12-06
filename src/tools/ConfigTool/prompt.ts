@@ -1,6 +1,5 @@
-import { feature } from 'cc-feature'
+
 import { getModelOptions } from '../../utils/model/modelOptions.js'
-import { isVoiceGrowthBookEnabled } from '../../voice/voiceModeEnabled.js'
 import {
   getOptionsForSetting,
   SUPPORTED_SETTINGS,
@@ -18,14 +17,6 @@ export function generatePrompt(): string {
   for (const [key, config] of Object.entries(SUPPORTED_SETTINGS)) {
     // Skip model - it gets its own section with dynamic options
     if (key === 'model') continue
-    // Voice settings are registered at build-time but gated by GrowthBook
-    // at runtime. Hide from model prompt when the kill-switch is on.
-    if (
-      feature('VOICE_MODE') &&
-      key === 'voiceEnabled' &&
-      !isVoiceGrowthBookEnabled()
-    )
-      continue
 
     const options = getOptionsForSetting(key)
     let line = `- ${key}`
@@ -50,7 +41,6 @@ export function generatePrompt(): string {
   return `Get or set Fool Code configuration settings.
 
   View or change Fool Code settings. Use when the user requests configuration changes, asks about current settings, or when adjusting a setting would benefit them.
-
 
 ## Usage
 - **Get current value:** Omit the "value" parameter

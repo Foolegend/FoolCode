@@ -13,22 +13,34 @@
     "noEmit": true,
     "skipLibCheck": true,
     "strict": false,
-    "types": ["node", "bun"],
+    "types": [
+      "node",
+      "bun"
+    ],
     "paths": {
-      "src/*": ["./src/*"],
-      "cc-feature": ["./compat/feature.ts"],
-      "@anthropic-ai/claude-agent-sdk": ["./src/types/permissions.ts"],
-      "color-diff-napi": ["./compat/stubs/color-diff-napi.ts"],
-      "image-processor-napi": ["./compat/stubs/image-processor-napi.ts"],
-      "audio-capture-napi": ["./compat/stubs/audio-capture-napi.ts"],
-      "modifiers-napi": ["./compat/stubs/modifiers-napi.ts"],
-      "@ant/computer-use-mcp": ["./compat/stubs/computer-use-mcp.ts"],
-      "@ant/computer-use-mcp/types": ["./compat/stubs/computer-use-mcp-types.ts"],
-      "@ant/computer-use-mcp/sentinelApps": ["./compat/stubs/computer-use-sentinel.ts"],
-      "@ant/computer-use-input": ["./compat/stubs/computer-use-input.ts"],
-      "@ant/computer-use-swift": ["./compat/stubs/computer-use-swift.ts"],
-      "@ant/claude-for-chrome-mcp": ["./compat/stubs/claude-for-chrome-mcp.ts"]
+      "src/*": [
+        "./src/*"
+      ],
+      "cc-feature": [
+        "./compat/feature.ts"
+      ],
+      "@anthropic-ai/claude-agent-sdk": [
+        "./src/types/permissions.ts"
+      ],
+      "color-diff-napi": [
+        "./compat/stubs/color-diff-napi.ts"
+      ],
+      "image-processor-napi": [
+        "./compat/stubs/image-processor-napi.ts"
+      ],
+      "modifiers-napi": [
+        "./compat/stubs/modifiers-napi.ts"
+      ]
     }
   },
-  "include": ["src/**/*", "compat/**/*", "scripts/**/*"]
+  "include": [
+    "src/**/*",
+    "compat/**/*",
+    "scripts/**/*"
+  ]
 }
