@@ -6,6 +6,7 @@
 
   const MAX_IMAGES = 5
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+  const CUSTOM_MODEL = '__custom__'
   const ALLOWED_IMAGE_TYPES = new Set([
     'image/png',
     'image/jpeg',
@@ -33,7 +34,7 @@
     hint: document.getElementById('composer-hint'),
     statusDot: document.getElementById('status-dot'),
     statusText: document.getElementById('status-text'),
-    modelBadge: document.getElementById('model-badge'),
+    modelSelect: document.getElementById('model-select'),
     sessionBadge: document.getElementById('session-badge'),
     cwdBadge: document.getElementById('cwd-badge'),
     permissionMode: document.getElementById('permission-mode'),
@@ -49,6 +50,7 @@
   const state = {
     config: {},
     info: {},
+    models: { groups: [], active: { providerId: '', modelId: '' }, current: '' },
     status: 'idle',
     stream: null,
     toolCards: new Map(),
@@ -1086,6 +1088,11 @@
       }
     }
 
+    if (request.toolName === 'ExitPlanMode') {
+      addPlanCard(request)
+      return
+    }
+
     hideWelcome()
     const card = document.createElement('div')
     card.className = 'permission-card'
@@ -1139,12 +1146,118 @@
     dom.permissions.scrollIntoView({ block: 'nearest' })
   }
 
-  function decide(request, decision) {
+  /**
+   * Plan approval (ExitPlanMode).
+   *
+   * The raw permission payload is `{allowedPrompts, plan, planFilePath}`. The
+   * plan is the thing the user reviews, so render it as Markdown instead of
+   * escaped JSON, and let a rejection carry feedback the agent can act on.
+   */
+  function addPlanCard(request) {
+    hideWelcome()
+    const input =
+      request.input && typeof request.input === 'object' ? request.input : {}
+    const plan = typeof input.plan === 'string' ? input.plan.trim() : ''
+    const allowedPrompts = Array.isArray(input.allowedPrompts)
+      ? input.allowedPrompts
+      : []
+
+    const card = document.createElement('div')
+    card.className = 'permission-card plan-card'
+    card.dataset.requestId = request.requestId
+
+    const title = document.createElement('div')
+    title.className = 'perm-title'
+    title.textContent = request.title || 'Approve this plan?'
+
+    const subtitle = document.createElement('div')
+    subtitle.className = 'perm-subtitle'
+    subtitle.textContent =
+      'Review the plan below. Approve to start implementing, or reject with feedback so the agent can revise it.'
+
+    card.appendChild(title)
+    card.appendChild(subtitle)
+
+    if (plan) {
+      const body = document.createElement('div')
+      body.className = 'plan-body md'
+      body.innerHTML = renderMarkdown(plan)
+      card.appendChild(body)
+    } else {
+      const pre = document.createElement('pre')
+      pre.className = 'perm-input'
+      pre.textContent = summarizePermissionInput(input)
+      card.appendChild(pre)
+    }
+
+    if (allowedPrompts.length > 0) {
+      const perms = document.createElement('div')
+      perms.className = 'plan-perms'
+      const label = document.createElement('span')
+      label.className = 'plan-perms-label'
+      label.textContent = '计划中需要的权限：'
+      perms.appendChild(label)
+      for (const entry of allowedPrompts) {
+        const tool = entry && entry.tool ? String(entry.tool) : ''
+        const prompt = entry && entry.prompt ? String(entry.prompt) : ''
+        if (!tool && !prompt) continue
+        const chip = document.createElement('span')
+        chip.className = 'plan-perm'
+        chip.textContent = tool && prompt ? `${tool} · ${prompt}` : tool || prompt
+        perms.appendChild(chip)
+      }
+      card.appendChild(perms)
+    }
+
+    const feedback = document.createElement('textarea')
+    feedback.className = 'plan-feedback'
+    feedback.rows = 2
+    feedback.placeholder =
+      '给 agent 的反馈（可选）：拒绝时会带上，让它按你的意见调整计划'
+    card.appendChild(feedback)
+
+    const actions = document.createElement('div')
+    actions.className = 'perm-actions'
+
+    const approve = document.createElement('button')
+    approve.className = 'perm-allow'
+    approve.textContent = 'Approve'
+    approve.addEventListener('click', () => {
+      approve.disabled = true
+      reject.disabled = true
+      decide(request, 'allow')
+    })
+
+    const reject = document.createElement('button')
+    reject.className = 'perm-deny'
+    reject.textContent = 'Reject'
+    reject.addEventListener('click', () => {
+      approve.disabled = true
+      reject.disabled = true
+      const text = feedback.value.trim()
+      decide(
+        request,
+        'deny',
+        text || 'The user rejected the plan. Please revise it.',
+      )
+    })
+
+    actions.appendChild(approve)
+    actions.appendChild(reject)
+    card.appendChild(actions)
+
+    dom.permissions.appendChild(card)
+    state.permissions.set(request.requestId, card)
+    dom.permissions.scrollIntoView({ block: 'nearest' })
+  }
+
+  function decide(request, decision, message) {
     post({
       type: 'permissionDecision',
       requestId: request.requestId,
       toolUseId: request.toolUseId,
       decision,
+      ...(message ? { message } : {}),
     })
   }
 
@@ -1196,6 +1309,9 @@
     }
     // Stop is only meaningful while a turn is actually running.
     dom.stop.hidden = !working
+    // Switching the model mid-turn would either drop the turn (new provider)
+    // or land in the middle of it, so the picker waits for a quiet moment.
+    dom.modelSelect.disabled = working || starting
     // A background session start (e.g. the slash menu priming the CLI) must
     // not block sending. Only an in-flight turn disables Send.
     dom.input.disabled = false
@@ -1219,10 +1335,6 @@
   }
 
   function updateBadges() {
-    if (state.info.model) {
-      dom.modelBadge.hidden = false
-      dom.modelBadge.textContent = state.info.model
-    }
     if (state.info.sessionId) {
       const id = String(state.info.sessionId)
       dom.sessionBadge.hidden = false
@@ -1343,6 +1455,101 @@
     updateComposerHint()
   }
 
+  // ------------------------------------------------------------ model picker
+
+  function modelValue(providerId, modelId) {
+    return `${providerId || ''}::${modelId || ''}`
+  }
+
+  function parseModelValue(value) {
+    const raw = String(value || '')
+    const index = raw.indexOf('::')
+    if (index < 0) return { providerId: '', modelId: raw }
+    return {
+      providerId: raw.slice(0, index),
+      modelId: raw.slice(index + 2),
+    }
+  }
+
+  /**
+   * Rebuild the model picker.
+   *
+   * The extension owns the list: one group per provider, plus the models the
+   * CLI reports for the default configuration. Credentials never reach the
+   * webview.
+   */
+  function renderModels(payload) {
+    const groups = Array.isArray(payload && payload.groups) ? payload.groups : []
+    const active = (payload && payload.active) || {}
+    state.models = {
+      groups,
+      active: {
+        providerId: String(active.providerId || ''),
+        modelId: String(active.modelId || ''),
+      },
+      current: String((payload && payload.current) || ''),
+    }
+
+    const select = dom.modelSelect
+    if (!select) return
+
+    const previous = select.value
+    const values = new Set()
+    select.innerHTML = ''
+
+    for (const group of groups) {
+      const providerId = String(group.id || '')
+      const models = Array.isArray(group.models) ? group.models : []
+      if (models.length === 0) continue
+      const optgroup = document.createElement('optgroup')
+      optgroup.label = String(group.label || providerId || '默认配置')
+      for (const model of models) {
+        const id = String(model.id || '')
+        if (!id) continue
+        const option = document.createElement('option')
+        option.value = modelValue(providerId, id)
+        option.textContent = String(model.label || id)
+        optgroup.appendChild(option)
+        values.add(option.value)
+      }
+      select.appendChild(optgroup)
+    }
+
+    // A custom model is added to the provider that is active right now, so
+    // its option carries that provider id.
+    const custom = document.createElement('option')
+    custom.value = modelValue(state.models.active.providerId, CUSTOM_MODEL)
+    custom.textContent = '自定义模型…'
+    select.appendChild(custom)
+
+    let selected = modelValue(
+      state.models.active.providerId,
+      state.models.active.modelId,
+    )
+    if (!values.has(selected)) {
+      const fallback = modelValue('', state.models.current)
+      selected = values.has(fallback) ? fallback : ''
+    }
+    if (!selected && values.has(previous)) selected = previous
+    select.value = selected || custom.value
+    updateModelTitle()
+  }
+
+  function updateModelTitle() {
+    const select = dom.modelSelect
+    if (!select) return
+    const { providerId, modelId } = parseModelValue(select.value)
+    if (!modelId || modelId === CUSTOM_MODEL) {
+      select.title = '模型与供应商'
+      return
+    }
+    const group = state.models.groups.find(
+      item => String(item.id || '') === providerId,
+    )
+    const label = group ? String(group.label || '') : ''
+    select.title = label ? `${label} · ${modelId}` : modelId
+  }
+
   function resetUi() {
     hideWelcome()
     if (dom.welcome) dom.welcome.remove()
@@ -1364,7 +1571,6 @@
     closeSlashMenu()
     clearChanges()
     dom.hint.textContent = ''
-    dom.modelBadge.hidden = true
     dom.sessionBadge.hidden = true
     dom.cwdBadge.hidden = true
     const welcome = document.createElement('div')
@@ -1593,6 +1799,9 @@
     switch (message.type) {
       case 'config':
         applyConfig(message.config)
+        break
+      case 'models':
+        renderModels(message)
         break
       case 'changes':
         renderChanges(message.files)
@@ -1895,6 +2104,11 @@
   })
   dom.permissionMode.addEventListener('change', () => {
     post({ type: 'setPermissionMode', mode: dom.permissionMode.value })
+  })
+  dom.modelSelect.addEventListener('change', () => {
+    const { providerId, modelId } = parseModelValue(dom.modelSelect.value)
+    if (!modelId) return
+    post({ type: 'selectModel', providerId, modelId })
   })
   dom.bannerSettings.addEventListener('click', () => {
     post({ type: 'openSettings' })

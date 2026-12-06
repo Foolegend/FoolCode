@@ -13,6 +13,7 @@ const {
   splitLines,
   computeHunks,
   hunkSignature,
+  applyAcceptedHunksToLines,
   revertHunk,
 } = require('../src/lineDiff')
 
@@ -72,6 +73,51 @@ test('revertHunk restores only the selected hunk', () => {
 
   const reverted = revertHunk(after, before, hunks[0])
   assert.deepStrictEqual(reverted, ['a', 'b', 'c', 'Y'])
+})
+
+test('accepting one hunk removes only that hunk from the diff', () => {
+  const beforeText = 'a\nb\nc'
+  const afterText = 'a\nB\nc\nd'
+  const before = splitLines(beforeText)
+  const after = splitLines(afterText)
+  const hunks = computeHunks(beforeText, afterText)
+  assert.strictEqual(hunks.length, 2)
+
+  const first = hunkSignature(hunks[0], before, after)
+  const second = hunkSignature(hunks[1], before, after)
+
+  const onlyFirst = applyAcceptedHunksToLines(
+    before,
+    after,
+    hunks,
+    new Set([first]),
+  )
+  assert.deepStrictEqual(onlyFirst, ['a', 'B', 'c'])
+  const remaining = computeHunks(onlyFirst.join('\n'), afterText)
+  assert.strictEqual(remaining.length, 1)
+  assert.strictEqual(
+    hunkSignature(remaining[0], onlyFirst, after),
+    second,
+  )
+
+  const all = applyAcceptedHunksToLines(
+    before,
+    after,
+    hunks,
+    new Set([first, second]),
+  )
+  assert.deepStrictEqual(all, after)
+  assert.deepStrictEqual(computeHunks(all.join('\n'), afterText), [])
+})
+
+test('an empty accepted set leaves the baseline untouched', () => {
+  const before = splitLines('a\nb\nc')
+  const after = splitLines('a\nB\nc')
+  const hunks = computeHunks('a\nb\nc', 'a\nB\nc')
+  assert.deepStrictEqual(
+    applyAcceptedHunksToLines(before, after, hunks, new Set()),
+    before,
+  )
 })
 
 test('hunk signatures survive line-position shifts', () => {

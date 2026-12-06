@@ -15,6 +15,7 @@ const {
   resolveBaselineSource,
   BaselineSources,
   clearAcceptedHunksFor,
+  acceptedSignaturesFor,
 } = require('../src/reviewBaseline')
 
 const tests = []
@@ -105,6 +106,22 @@ test('clearAcceptedHunksFor ignores keys without a separator', () => {
   const accepted = new Set(['no-separator'])
   clearAcceptedHunksFor(accepted, 'C:\\repo\\a.ts')
   assert.deepStrictEqual([...accepted], ['no-separator'])
+})
+
+test('acceptedSignaturesFor returns the signatures of one file', () => {
+  const accepted = new Set([
+    'C:\\repo\\a.ts:aaaa',
+    'C:\\repo\\b.ts:bbbb',
+    'C:\\repo\\a.ts:cccc',
+  ])
+  const signatures = acceptedSignaturesFor(accepted, 'C:\\repo\\a.ts')
+  assert.deepStrictEqual([...signatures].sort(), ['aaaa', 'cccc'])
+})
+
+test('acceptedSignaturesFor matches paths case-insensitively on Windows', () => {
+  const accepted = new Set(['C:\\repo\\a.ts:aaaa'])
+  const signatures = acceptedSignaturesFor(accepted, 'c:\\REPO\\a.ts')
+  assert.strictEqual(signatures.size, process.platform === 'win32' ? 1 : 0)
 })
 
 test('a baseline source may be a plain string', () => {

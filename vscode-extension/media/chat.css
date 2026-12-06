@@ -145,6 +145,21 @@ select {
   color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
 }
 
+.header-meta select {
+  /* Let the selects shrink instead of pushing the badges out of the header. */
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+#model-select {
+  max-width: 140px;
+  text-overflow: ellipsis;
+}
+
+#model-select:disabled {
+  opacity: 0.6;
+}
+
 @media (max-width: 360px) {
   .status-text {
     display: none;
@@ -659,6 +674,57 @@ textarea:focus-visible {
   font-size: 11px;
   background: var(--vscode-textCodeBlock-background, rgba(0, 0, 0, 0.15));
   border-radius: 4px;
+}
+
+.plan-body {
+  margin: 2px 0 8px;
+  padding: 6px 10px;
+  max-height: 320px;
+  overflow: auto;
+  font-size: 12px;
+  background: var(--vscode-textCodeBlock-background, rgba(0, 0, 0, 0.12));
+  border-radius: 4px;
+}
+
+.plan-body > :first-child {
+  margin-top: 0;
+}
+
+.plan-body > :last-child {
+  margin-bottom: 0;
+}
+
+.plan-perms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+
+.plan-perms-label {
+  color: var(--vscode-descriptionForeground);
+}
+
+.plan-perm {
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.2));
+  color: var(--vscode-badge-foreground, inherit);
+  white-space: nowrap;
+}
+
+.plan-feedback {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  min-height: 42px;
+  padding: 4px 6px;
+  font-family: inherit;
+  font-size: 12px;
+  resize: vertical;
 }
 
 .perm-actions {

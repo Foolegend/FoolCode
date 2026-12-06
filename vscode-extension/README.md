@@ -39,6 +39,10 @@
   会以 `answers` 合并进工具输入，CLI 正是在那里读取它们。
 - **权限模式切换器**位于顶部栏（`Ask`、`Accept edits`、`Plan`、`Bypass`）。切换会立即
   作用于正在运行的会话。
+- **模型与供应商切换器**也位于顶部栏：下拉框按供应商分组列出可用的模型。在同一个供应商
+  内换模型会直接发给运行中的 CLI（`set_model`），上下文保持不变；换到另一家供应商则会
+  用新的端点和凭据重启 CLI，并通过 `--resume` 续用当前会话。也可以用命令面板的
+  **FoolCode: Select Model** 打开分组列表，或输入任意自定义模型 ID。供应商配置见下文。
 - **Stop** 按钮。它会发送 SDK 的 `interrupt`；如果 CLI 在 3.5 秒内没有确认，扩展会强制
   结束进程、给出提示，并重新启用 Send（下一条消息会开启新会话）。
 - **CLI 在后台启动时 Send 依然可用**（例如斜杠菜单在预热会话时）。只有正在进行的这一轮
@@ -74,7 +78,7 @@
 先构建 `.vsix`（见下文），然后二选一：
 
 - VS Code → Extensions → `…` → **Install from VSIX…**，或
-- `code --install-extension vscode-extension/foolcode-vscode-0.4.3.vsix`
+- `code --install-extension vscode-extension/foolcode-vscode-0.5.0.vsix`
 
 ## 会话历史
 
@@ -100,26 +104,106 @@ CLI 会把每次对话持久化到 `~/.fool/projects/<sanitized-cwd>/<session-id
 | `foolcode.workingDirectory` | 第一个工作区文件夹 | 智能体工作的目录。 |
 | `foolcode.bunPath` | `bun` | Bun 可执行文件。在 Windows 上扩展会自动解析 npm 的 `bun.cmd` shim。 |
 | `foolcode.permissionMode` | `default` | CLI 权限模式。也可以在聊天顶部栏切换。 |
-| `foolcode.envFile` | 自动 | 可选，凭据用的 `.env`。未设置时扩展依次查找工作目录、各工作区文件夹、`~/.fool/.env`。模型路由也可以放在 `~/.fool/settings.json` 的 `"env"` 块里（使用 `ANTHROPIC_*` 原始变量名）；扩展不会强制设置 `FOOL_CODE_PROVIDER_MANAGED_BY_HOST`，所以 settings 依然生效。 |
+| `foolcode.envFile` | 自动 | 可选，凭据用的 `.env`。未设置时扩展依次查找工作目录、各工作区文件夹、`~/.fool/.env`。`providers` 为空时，这里的路由（`FOOL_ANTHROPIC_*` 或 `ANTHROPIC_*`）会被当作一个隐式供应商。 |
 | `foolcode.extraArgs` | `[]` | 额外的 CLI 参数。 |
 | `foolcode.preferredLocation` | `secondarySidebar` | `FoolCode: Open Chat` 打开的位置：右侧边栏或编辑器标签页。 |
 | `foolcode.includeSelection` | `true` | 把当前编辑器选区附加到发出的消息上。 |
 | `foolcode.showEditDiff` | `true` | 当智能体提出 `Edit` / `Write` 时打开 diff 预览标签页。 |
 | `foolcode.registerAsIde` | `true` | 写入 `~/.fool/ide/<port>.lock`，让 FoolCode CLI 能发现这个扩展作为 IDE。需要重载窗口。 |
 
-首次激活时，如果在该文件、进程环境或扩展会加载的任何 `.env` 里都没找到凭据，扩展会把
-一份模型配置模板写入 CLI 的全局设置（`~/.fool/settings.json`，或
-`$FOOL_CONFIG_DIR/settings.json`）。随后会弹出一条通知，请你去替换占位的
-`env.ANTHROPIC_AUTH_TOKEN`。示例默认指向 MiniMax 提供的兼容端点；换成别的供应商时
-请调整 `ANTHROPIC_BASE_URL` 和模型 ID。已有的非空值永远不会被覆盖，文件以 `0600`
-权限写入。
+首次激活时，如果在该文件、进程环境、扩展会加载的任何 `.env`、或 `settings.json` 的
+`providers` 里都没找到凭据，扩展会往 `providers` 写入一个供应商模板
+（`~/.fool/settings.json`，或 `$FOOL_CONFIG_DIR/settings.json`），随后弹出一条通知，
+请你去替换占位的 `providers[].authToken`。示例默认指向 MiniMax 提供的兼容端点；
+换成别的供应商时请调整 `baseUrl` 和模型 ID。已有的配置永远不会被覆盖，文件以
+`0600` 权限写入。
 
-模板还会把 `FOOL_CODE_AUTO_COMPACT_WINDOW` 设为 `1000000`，这是自动压缩阈值的 token
+模板里的 `env.FOOL_CODE_AUTO_COMPACT_WINDOW` 为 `1000000`，这是自动压缩阈值的 token
 上限。它是上限而非下限：CLI 取 `min(模型上下文窗口, FOOL_CODE_AUTO_COMPACT_WINDOW)`，
-因此不会把更小的窗口撑大，只是避免 1M+ 上下文的模型过早压缩。请在 `settings.json`
-里按自己的模型调整或删除它。
+因此不会把更小的窗口撑大，只是避免 1M+ 上下文的模型过早压缩。请在对应供应商的
+`env` 里按自己的模型调整或删除它。
 
 如果找不到内置的 CLI，聊天区会出现一条提示横幅，告诉你重新安装扩展。
+
+## 模型与供应商
+
+供应商（provider）是一套路由设置：端点、凭据和可选模型。任何提供
+**Anthropic 兼容端点**的厂商都可以这样接入，无需改动 CLI。
+
+所有配置都在**同一个文件、同一个列表**里：`~/.fool/settings.json`（或
+`$FOOL_CONFIG_DIR/settings.json`）的顶层 `providers` 数组。默认使用第一个供应商，
+顶部栏下拉框切换其余供应商。
+
+CLI 的 settings schema 对未知顶层键是透传的，所以 `providers` 键不会让 CLI 报错；
+扩展只读它，不会写回。
+
+```json
+{
+  "providers": [
+    {
+      "id": "minimax",
+      "label": "MiniMax",
+      "baseUrl": "https://api.minimax.cn/anthropic",
+      "authToken": "…",
+      "models": [
+        { "id": "MiniMax-M3.1-Flash", "label": "M3.1 Flash" },
+        { "id": "MiniMax-M3", "label": "M3" }
+      ],
+      "defaultModel": "MiniMax-M3.1-Flash",
+      "smallFastModel": "MiniMax-M3.1-Flash"
+    },
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "baseUrl": "https://api.deepseek.com/anthropic",
+      "authToken": "${env:DEEPSEEK_API_KEY}",
+      "models": [
+        { "id": "deepseek-v4-pro[1m]", "label": "V4 Pro" },
+        { "id": "deepseek-flash", "label": "Flash" }
+      ],
+      "defaultModel": "deepseek-v4-pro[1m]",
+      "smallFastModel": "deepseek-flash"
+    }
+  ]
+}
+```
+
+字段值支持 `${env:VAR}` 插值。首次运行时会写入一个供应商模板（见下文），不再写入
+`env` 块。
+
+**旧配置兼容**：如果 `providers` 为空，扩展会把现有的
+`settings.json.env` / `.env` / 进程环境里的路由**当作一个名为「默认配置」的隐式
+供应商**显示在下拉框里（只在内存中合成，不写回文件）。所以以前只配了 `env` 的
+用户可以继续用；想正式迁移时，把 `env` 里的 `ANTHROPIC_*` 值照抄到一个
+`providers` 条目即可，之后 `env` 可以被忽略（选中供应商时扩展会设置
+`FOOL_CODE_PROVIDER_MANAGED_BY_HOST`，`env` 里的路由不再生效）。
+
+字段说明：
+
+- `id`（必填）：`[a-z0-9_-]`，全局唯一；
+- `models`（必填）：`{ "id", "label" }` 数组，也可以直接写字符串（label 取 id）；
+- `baseUrl`：Anthropic 兼容端点；
+- `apiKey` / `authToken`：二选一，分别以 `x-api-key` / `Authorization: Bearer`
+  发送；
+- `defaultModel`：选中该供应商时使用的模型（默认取第一个）；
+- `smallFastModel`：后台小模型（haiku / small fast）用的模型，建议指向该厂商的便宜
+  模型；不填则沿用所选模型；
+- `env`：任意附加环境变量，最后生效。
+
+切换语义：
+
+- **同一供应商内换模型**：向运行中的 CLI 发送 `set_model`，不重启进程，对话上下文
+  完整保留。后台小模型仍使用进程启动时的映射。
+- **换供应商**：端点和凭据是进程级环境变量，必须重启 CLI。扩展会用
+  `--resume <当前记录>` 启动新进程，所以对话继续在同一条记录上进行；切换时会顺便
+  重建改动文件列表。若此时正有一轮在跑，会先弹确认框。
+- 使用 `providers` 里的显式供应商时，扩展会把
+  `FOOL_CODE_PROVIDER_MANAGED_BY_HOST` 设为 `1`，让 `settings.json` 里的 `env`
+  不再覆盖供应商配置。合成的「默认配置」不设置这个 flag：它本身就来自 `env`，
+  不设置可以继续保留 `env` 里的其它变量（例如 `FOOL_CODE_SUBAGENT_MODEL`）。
+  完全没有路由配置时（全新安装），不会注入任何内容。
+- 「自定义模型…」可以对当前供应商输入任意模型 ID；该输入不会被写回配置文件。
+- 选中的供应商与模型保存在本机（不同步到 Settings Sync），下拉框里不会出现任何密钥。
 
 ## Ubuntu / WSL / Remote-SSH
 
@@ -133,7 +217,7 @@ VSIX 是自包含的（内置了 FoolCode CLI），所以远端 Ubuntu 只需要
 
 2. 在**远端窗口内**安装 VSIX：
    Extensions → `…` → **Install from VSIX…** →
-   `…/vscode-extension/foolcode-vscode-0.4.3.vsix`。
+   `…/vscode-extension/foolcode-vscode-0.5.0.vsix`。
 
 3. 提供模型凭据，二选一：
    - `~/.fool/settings.json` 的 `"env"` 块（使用 `ANTHROPIC_*` 原始变量名）。这种情况下
@@ -174,7 +258,9 @@ IdeServer (extension host, no dependencies)
 - stdout 承载 `system`、`assistant`、`user`、`stream_event`、`result` 和
   `control_request` 消息。`can_use_tool` 控制请求会变成权限卡片；答复则以
   `control_response` 写回。
-- `set_permission_mode` / `interrupt` 控制请求分别处理顶部栏切换器和 Stop 按钮。
+- `set_permission_mode` / `set_model` / `interrupt` 控制请求分别处理顶部栏的权限模式
+  切换器、模型切换器和 Stop 按钮。供应商切换不是控制请求：它重启 CLI，把供应商的
+  `ANTHROPIC_*` 环境变量注入子进程，并带上 `--resume` 续用当前记录。
 - CLI 的 stderr 会流式输出到 **FoolCode** 输出通道。
 - SSE MCP 服务器在扩展宿主中运行于随机的 `127.0.0.1` 端口。它还会广播
   `selection_changed` 通知并写入 IDE 锁文件，让 CLI 自带的 IDE 客户端能发现它。
@@ -195,6 +281,12 @@ bun vscode-extension/scripts/package.ts --skip-bundle
 
 # 包装脚本：package.sh（Unix）/ package.ps1（Windows），或在扩展目录里执行：
 bun run --cwd vscode-extension package
+
+# 供应商配置（合并、字段覆盖、env 派生、路由解析）
+node vscode-extension/test/providers.test.js
+
+# 控制请求载荷（set_model / set_permission_mode，不启动 CLI）
+node vscode-extension/test/controlRequests.test.js
 
 # SSE MCP 服务器的协议测试（模拟 VS Code 宿主）
 node vscode-extension/test/ideServer.test.js
@@ -234,3 +326,9 @@ node vscode-extension/test/ideCli.test.js
 - 内置 CLI 是 FoolCode 源码的编译副本。那些读取相对于原始源码树的文件的功能（部分
   技能文档/资源）在 bundle 模式下可能受限。
 - 执行 bundle 仍然需要 Bun。
+- 供应商切换会重启 CLI（端点和凭据是进程级环境变量）。对话会通过 `--resume` 续上，
+  但正在运行的那一轮会被打断。
+- 同一供应商内热切换模型只影响主循环模型；后台小模型（`ANTHROPIC_DEFAULT_HAIKU_MODEL`
+  / `ANTHROPIC_SMALL_FAST_MODEL`）仍是进程启动时的映射。
+- 供应商只支持 Anthropic 兼容端点；OpenAI 兼容端点不做协议转换。
+- 扩展不会校验某厂商是否真的支持所选模型 ID，错误由服务端返回。

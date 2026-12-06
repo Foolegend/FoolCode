@@ -118,6 +118,18 @@ function clearAcceptedHunksFor(acceptedHunks, absolute) {
   }
 }
 
+/** The hunk signatures accepted for one file. */
+function acceptedSignaturesFor(acceptedHunks, absolute) {
+  const signatures = new Set()
+  for (const accepted of acceptedHunks || []) {
+    const separator = accepted.lastIndexOf(':')
+    if (separator < 0) continue
+    if (!samePath(accepted.slice(0, separator), absolute)) continue
+    signatures.add(accepted.slice(separator + 1))
+  }
+  return signatures
+}
+
 module.exports = {
   samePath,
   baselineKey,
@@ -125,4 +137,5 @@ module.exports = {
   resolveBaselineSource,
   BaselineSources,
   clearAcceptedHunksFor,
+  acceptedSignaturesFor,
 }

@@ -13,7 +13,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 const {
-  MODEL_ENV_TEMPLATE,
+  PROVIDER_TEMPLATE,
   envFileHasCredentials,
   ensureModelSettings,
 } = require('../src/modelSettings')
@@ -58,7 +58,7 @@ test('seeds a template when nothing is configured', () => {
     needsAttention: true,
     created: true,
   })
-  assert.deepStrictEqual(readSettings(home).env, MODEL_ENV_TEMPLATE)
+  assert.deepStrictEqual(readSettings(home).providers, [PROVIDER_TEMPLATE])
   if (process.platform !== 'win32') {
     assert.strictEqual(fs.statSync(result.settingsPath).mode & 0o777, 0o600)
   }
@@ -79,34 +79,27 @@ test('does nothing when settings.json already has a real token', () => {
   fs.rmSync(home, { recursive: true, force: true })
 })
 
-test('fills missing keys without overwriting existing values', () => {
+test('seeds a provider without touching an existing env block', () => {
   clearAuthEnv()
   const home = tempHome()
   const settingsPath = path.join(home, 'settings.json')
-  fs.writeFileSync(
-    settingsPath,
-    JSON.stringify({
-      theme: 'dark',
-      env: {
-        ANTHROPIC_BASE_URL: 'https://example.test/anthropic',
-        ANTHROPIC_MODEL: 'custom-model',
-      },
-    }),
-  )
+  const env = {
+    ANTHROPIC_BASE_URL: 'https://example.test/anthropic',
+    ANTHROPIC_MODEL: 'custom-model',
+  }
+  fs.writeFileSync(settingsPath, JSON.stringify({ theme: 'dark', env }))
 
   const result = ensureModelSettings(home, [])
 
   assert.strictEqual(result.needsAttention, true)
   const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
   assert.strictEqual(settings.theme, 'dark')
-  assert.strictEqual(settings.env.ANTHROPIC_BASE_URL, 'https://example.test/anthropic')
-  assert.strictEqual(settings.env.ANTHROPIC_MODEL, 'custom-model')
-  assert.strictEqual(settings.env.ANTHROPIC_AUTH_TOKEN, MODEL_ENV_TEMPLATE.ANTHROPIC_AUTH_TOKEN)
-  assert.strictEqual(settings.env.FOOL_CODE_AUTO_COMPACT_WINDOW, '1000000')
+  assert.deepStrictEqual(settings.env, env)
+  assert.deepStrictEqual(settings.providers, [PROVIDER_TEMPLATE])
   fs.rmSync(home, { recursive: true, force: true })
 })
 
-test('does not overwrite an existing auto-compact window', () => {
+test('leaves a placeholder env block and other keys untouched', () => {
   clearAuthEnv()
   const home = tempHome()
   const settingsPath = path.join(home, 'settings.json')
@@ -124,6 +117,11 @@ test('does not overwrite an existing auto-compact window', () => {
 
   const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
   assert.strictEqual(settings.env.FOOL_CODE_AUTO_COMPACT_WINDOW, '250000')
+  assert.strictEqual(
+    settings.env.ANTHROPIC_AUTH_TOKEN,
+    'REPLACE_WITH_YOUR_TOKEN',
+  )
+  assert.deepStrictEqual(settings.providers, [PROVIDER_TEMPLATE])
   fs.rmSync(home, { recursive: true, force: true })
 })
 
@@ -137,6 +135,44 @@ test('does not seed when a .env candidate has credentials', () => {
 
   assert.strictEqual(result.needsAttention, false)
   assert.strictEqual(fs.existsSync(path.join(home, 'settings.json')), false)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('flags a provider list that has no credential instead of rewriting it', () => {
+  clearAuthEnv()
+  const home = tempHome()
+  const settingsPath = path.join(home, 'settings.json')
+  const providers = [{ id: 'deepseek', models: ['deepseek-flash'] }]
+  fs.writeFileSync(settingsPath, JSON.stringify({ providers }))
+
+  const result = ensureModelSettings(home, [])
+
+  assert.deepStrictEqual(result, {
+    settingsPath,
+    needsAttention: true,
+    created: false,
+  })
+  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+  assert.deepStrictEqual(settings.providers, providers)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('does not seed when a provider has credentials', () => {
+  clearAuthEnv()
+  const home = tempHome()
+  const settingsPath = path.join(home, 'settings.json')
+  const providers = [
+    { id: 'deepseek', authToken: 'sk-real', models: ['deepseek-flash'] },
+  ]
+  fs.writeFileSync(settingsPath, JSON.stringify({ providers }))
+
+  const result = ensureModelSettings(home, [])
+
+  assert.strictEqual(result.needsAttention, false)
+  assert.deepStrictEqual(
+    JSON.parse(fs.readFileSync(settingsPath, 'utf8')).providers,
+    providers,
+  )
   fs.rmSync(home, { recursive: true, force: true })
 })
 

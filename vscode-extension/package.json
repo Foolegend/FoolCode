@@ -2,7 +2,7 @@
   "name": "foolcode-vscode",
   "displayName": "FoolCode",
   "description": "Chat with FoolCode inside VS Code, with a live view of every agent step and tool call.",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "publisher": "foolcode-local",
   "license": "UNLICENSED",
   "private": true,
@@ -27,6 +27,7 @@
     "onCommand:foolcode.newSession",
     "onCommand:foolcode.resumeSession",
     "onCommand:foolcode.deleteSession",
+    "onCommand:foolcode.selectModel",
     "onCommand:foolcode.stop",
     "onCommand:foolcode.diff.accept",
     "onCommand:foolcode.diff.reject"
@@ -70,6 +71,11 @@
       {
         "command": "foolcode.resumeSession",
         "title": "Resume Session",
+        "category": "FoolCode"
+      },
+      {
+        "command": "foolcode.selectModel",
+        "title": "Select Model",
         "category": "FoolCode"
       },
       {

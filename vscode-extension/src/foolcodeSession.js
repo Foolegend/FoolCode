@@ -203,6 +203,7 @@ class FoolCodeSession extends EventEmitter {
     this.disposed = false
     this.initializeRequestId = null
     this.pendingModeChanges = new Map()
+    this.pendingModelChanges = new Map()
   }
 
   /**
@@ -244,6 +245,12 @@ class FoolCodeSession extends EventEmitter {
       ...(envFile ? readEnvFile(envFile) : {}),
       ...(this.options.env || {}),
     }
+    // A null value removes a variable that an env file or the process
+    // environment brought in. The extension uses it so a credential meant for
+    // one vendor is never sent to another one.
+    for (const [key, value] of Object.entries(env)) {
+      if (value === null || value === undefined) delete env[key]
+    }
     // Do not force FOOL_CODE_PROVIDER_MANAGED_BY_HOST. When it is unset,
     // ~/.fool/settings.json can supply model routing through its "env" block.
     // A project .env can opt into host-managed routing by setting the flag
@@ -273,6 +280,11 @@ class FoolCodeSession extends EventEmitter {
     )
     if (this.permissionMode && this.permissionMode !== 'default') {
       args.push('--permission-mode', this.permissionMode)
+    }
+    if (this.options.model) {
+      // Start on a specific model. The CLI also accepts it through
+      // ANTHROPIC_MODEL, but the flag is explicit about the session's model.
+      args.push('--model', this.options.model)
     }
     if (this.options.mcpConfig) {
       args.push('--mcp-config', this.options.mcpConfig)
@@ -387,6 +399,21 @@ class FoolCodeSession extends EventEmitter {
         } else {
           this.emit('permissionModeError', {
             mode: requestedMode,
+            error: message.response.error || 'Unknown error',
+          })
+        }
+      }
+
+      const requestedModel = this.pendingModelChanges.get(
+        message.response.request_id,
+      )
+      if (requestedModel) {
+        this.pendingModelChanges.delete(message.response.request_id)
+        if (message.response.subtype === 'success') {
+          this.emit('modelChanged', { model: requestedModel })
+        } else {
+          this.emit('modelError', {
+            model: requestedModel,
             error: message.response.error || 'Unknown error',
           })
         }
@@ -520,6 +547,26 @@ class FoolCodeSession extends EventEmitter {
     })
   }
 
+  /**
+   * Switch the model of the running session.
+   *
+   * The CLI keeps the override until the process ends, so the conversation and
+   * its context survive the switch. Only the main loop model changes; the
+   * background "small fast" model still comes from the environment the
+   * process was started with.
+   */
+  setModel(model) {
+    const value = String(model || '').trim()
+    if (!value) return false
+    const requestId = randomUUID()
+    this.pendingModelChanges.set(requestId, value)
+    return this.write({
+      type: 'control_request',
+      request_id: requestId,
+      request: { subtype: 'set_model', model: value },
+    })
+  }
+
   interrupt() {
     return this.write({
       type: 'control_request',
@@ -612,4 +659,5 @@ class FoolCodeSession extends EventEmitter {
 module.exports = {
   FoolCodeSession,
   parseDotEnv,
+  readEnvFile,
 }

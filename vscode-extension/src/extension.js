@@ -11,6 +11,14 @@ const { VSCodeIdeHost } = require('./vscodeIdeHost')
 const { getChatHtml } = require('./webviewHtml')
 const { ensureModelSettings } = require('./modelSettings')
 const {
+  loadProviders,
+  providerEnv,
+  resolveCurrentRouting,
+  providerFromEnv,
+  isFirstPartyBaseUrl,
+  DEFAULT_PROVIDER_LABEL,
+} = require('./providers')
+const {
   listSessions,
   findSession,
   deleteSession,
@@ -28,11 +36,13 @@ const {
   baselineKey,
   resolveBaseline,
   clearAcceptedHunksFor,
+  acceptedSignaturesFor,
 } = require('./reviewBaseline')
 const {
   splitLines,
   computeHunks,
   hunkSignature,
+  applyAcceptedHunksToLines,
   revertHunk,
 } = require('./lineDiff')
 
@@ -41,6 +51,7 @@ const OUTPUT_CHANNEL = 'FoolCode'
 const HISTORY_LIMIT = 400
 const MAX_IMAGES = 5
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const CUSTOM_MODEL_ID = '__custom__'
 const ALLOWED_IMAGE_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -223,6 +234,197 @@ class ChatViewProvider {
     this.sessionSwitch = null
     this.sessionEpoch = 0
     this.activePermissionMode = undefined
+    // Model/provider state. `providers` are the configured vendors,
+    // `activeProviderId` the selected one ('' = the CLI's own configuration),
+    // `activeModelId` the model the user picked and `reportedModel` the one
+    // the CLI last told us about.
+    this.providers = []
+    this.activeProviderId = ''
+    this.activeModelId = ''
+    this.reportedModel = ''
+    this.cliModels = []
+    this.currentRouting = { baseUrl: '', model: '', token: '' }
+    const stored = context.globalState.get('foolcode.modelSelection')
+    if (stored && typeof stored === 'object') {
+      this.activeProviderId = String(stored.providerId || '')
+      this.activeModelId = String(stored.modelId || '')
+    }
+  }
+
+  findProvider(providerId) {
+    const id = String(providerId || '')
+    if (!id) return undefined
+    return this.providers.find(provider => provider.id === id)
+  }
+
+  /**
+   * Reload the provider configuration and the routing the CLI would use on
+   * its own. Called at activation and whenever the settings change.
+   */
+  loadProviderConfig() {
+    const config = readConfig()
+    const configHome = configHomePath()
+    const result = loadProviders({
+      configHome,
+      log: message => this.output.appendLine(message),
+    })
+    this.currentRouting = resolveCurrentRouting({
+      envFile: resolveEnvFile(config, pickCwd(config)),
+      configHome,
+    })
+
+    // A routing-only `env` block, `.env` file or process environment is shown
+    // as one implicit provider, so the picker always speaks in providers.
+    const providers = result.providers.slice()
+    if (providers.length === 0) {
+      const implicit = providerFromEnv(this.currentRouting)
+      if (implicit) providers.push(implicit)
+    }
+    this.providers = providers
+
+    if (!this.findProvider(this.activeProviderId)) {
+      if (this.activeProviderId && providers.length > 0) {
+        this.output.appendLine(
+          `Unknown model provider "${this.activeProviderId}"; falling back to "${providers[0].id}".`,
+        )
+      }
+      this.activeProviderId = providers.length > 0 ? providers[0].id : ''
+      this.activeModelId = ''
+    }
+    return this.providers
+  }
+
+  /** The model the session should use right now. */
+  modelSelection() {
+    const provider = this.findProvider(this.activeProviderId)
+    if (provider) {
+      return {
+        providerId: provider.id,
+        modelId: this.activeModelId || provider.defaultModel,
+      }
+    }
+    return {
+      providerId: '',
+      modelId:
+        this.activeModelId ||
+        this.reportedModel ||
+        this.currentRouting.model ||
+        '',
+    }
+  }
+
+  /**
+   * The model a new CLI process should start with.
+   *
+   * With a provider, start on the selected (or default) model of that
+   * provider. Without one, only a model the user picked explicitly is pinned,
+   * so the CLI keeps resolving it from the environment on its own.
+   */
+  startupModel() {
+    const provider = this.findProvider(this.activeProviderId)
+    if (provider) return this.activeModelId || provider.defaultModel
+    return this.activeModelId || ''
+  }
+
+  /**
+   * The model groups the picker offers, one per provider.
+   *
+   * The default group holds the models the CLI itself reports, but only when
+   * the requests go to Anthropic's own API: those ids mean nothing to a
+   * third-party endpoint.
+   */
+  modelGroups() {
+    const groups = []
+    const selection = this.modelSelection()
+
+    // Nothing configured yet (no providers, no routing): fall back to what the
+    // CLI reports so the picker is still usable.
+    if (this.providers.length === 0) {
+      const models = []
+      if (isFirstPartyBaseUrl(this.currentRouting.baseUrl)) {
+        for (const model of this.cliModels) {
+          const id = String(model && model.value ? model.value : '')
+          if (!id) continue
+          models.push({ id, label: String(model.displayName || id) })
+        }
+      }
+      for (const id of [
+        selection.modelId,
+        this.reportedModel,
+        this.currentRouting.model,
+      ]) {
+        if (!id || models.some(model => model.id === id)) continue
+        models.unshift({ id, label: id })
+      }
+      if (models.length > 0) {
+        groups.push({
+          id: '',
+          label: DEFAULT_PROVIDER_LABEL,
+          models,
+        })
+      }
+      return groups
+    }
+
+    for (const provider of this.providers) {
+      const models = provider.models.map(model => ({ ...model }))
+      if (
+        provider.id === this.activeProviderId &&
+        selection.modelId &&
+        !models.some(model => model.id === selection.modelId)
+      ) {
+        models.unshift({ id: selection.modelId, label: selection.modelId })
+      }
+      groups.push({
+        id: provider.id,
+        label: provider.label,
+        models,
+      })
+    }
+    return groups
+  }
+
+  /** Provider configuration safe to hand to the webview (no credentials). */
+  modelPayload() {
+    const selection = this.modelSelection()
+    return {
+      type: 'models',
+      groups: this.modelGroups(),
+      active: selection,
+      current: this.reportedModel || this.currentRouting.model || '',
+    }
+  }
+
+  postModels() {
+    this.post(this.modelPayload(), false)
+  }
+
+  persistModelSelection() {
+    return this.context.globalState.update('foolcode.modelSelection', {
+      providerId: this.activeProviderId,
+      modelId: this.activeModelId,
+    })
+  }
+
+  /**
+   * Environment for a CLI process started on the selected provider.
+   *
+   * Undefined means "do not touch the environment": the CLI then keeps using
+   * its own configuration (`.env`, `~/.fool/settings.json`, ...).
+   */
+  sessionProviderEnv() {
+    const provider = this.findProvider(this.activeProviderId)
+    if (!provider) return undefined
+    const selection = this.modelSelection()
+    const env = providerEnv(provider, selection.modelId, {
+      managed: !provider.implicit,
+    })
+    if (!provider.apiKey && !provider.authToken) {
+      // Never send another vendor's credential to this endpoint.
+      env.ANTHROPIC_AUTH_TOKEN = null
+      env.ANTHROPIC_API_KEY = null
+    }
+    return env
   }
 
   setIdeServer(ideServer, ideHost) {
@@ -268,7 +470,11 @@ class ChatViewProvider {
   }
 
   sendInitialState(surface) {
+    // Re-read settings.json so edits made outside VS Code show up the next
+    // time the chat is opened, without reloading the window.
+    this.loadProviderConfig()
     surface.post({ type: 'config', config: this.configPayload() })
+    surface.post(this.modelPayload())
     surface.post({ type: 'replay', items: this.history })
     surface.post({
       type: 'changes',
@@ -312,6 +518,13 @@ class ChatViewProvider {
       cwd: source ? pickCwd(config) : undefined,
       bunPath: config.bunPath,
       permissionMode: config.permissionMode,
+      providers: this.providers.map(provider => ({
+        id: provider.id,
+        label: provider.label,
+        models: provider.models,
+      })),
+      activeProvider: this.activeProviderId,
+      activeModel: this.modelSelection().modelId,
     }
   }
 
@@ -350,6 +563,9 @@ class ChatViewProvider {
         break
       case 'setPermissionMode':
         this.handleSetPermissionMode(message.mode)
+        break
+      case 'selectModel':
+        void this.handleSelectModel(message)
         break
       case 'openFile':
         this.handleOpenFile(message)
@@ -489,6 +705,10 @@ class ChatViewProvider {
 
     if (epoch !== this.sessionEpoch || this.disposed) return undefined
 
+    // Providers live in settings.json; pick up edits before deriving the
+    // process environment from them.
+    this.loadProviderConfig()
+
     const config = readConfig()
     const source = resolveBundledCli(this.context)
     if (!source) {
@@ -522,6 +742,10 @@ class ChatViewProvider {
         bunPath: config.bunPath,
         permissionMode: config.permissionMode,
         envFile,
+        // Only set when a provider is selected: otherwise the CLI keeps using
+        // its own routing (.env, ~/.fool/settings.json).
+        env: this.sessionProviderEnv(),
+        model: this.startupModel() || undefined,
         resume: this.resumeTarget,
         extraArgs: config.extraArgs,
         mcpConfig: ideAvailable
@@ -582,11 +806,29 @@ class ChatViewProvider {
         commands: Array.isArray(payload.commands) ? payload.commands : [],
         agents: Array.isArray(payload.agents) ? payload.agents : [],
       }
+      this.cliModels = Array.isArray(payload.models) ? payload.models : []
       this.post({ type: 'commands', ...this.commandsPayload }, false)
+      this.postModels()
       // The slash menu may have pre-started the CLI. Once its command list is
       // available there is no active turn, so leave the "starting" state and
       // let the user send.
       if (this.status === 'starting') this.postStatus('idle')
+    })
+    session.on('modelChanged', ({ model }) => {
+      if (this.session !== session) return
+      this.reportedModel = String(model || '')
+      this.output.appendLine(`Model switched to ${model}`)
+      this.postModels()
+    })
+    session.on('modelError', ({ model, error }) => {
+      if (this.session !== session) return
+      this.activeModelId = ''
+      this.output.appendLine(`Failed to switch model to ${model}: ${error}`)
+      this.post(
+        { type: 'notice', text: `无法切换到模型 ${model}：${error}` },
+        false,
+      )
+      this.postModels()
     })
     session.on('permissionRequest', ({ requestId, request }) => {
       if (this.session !== session) return
@@ -678,6 +920,10 @@ class ChatViewProvider {
           this.activePermissionMode =
             message.permissionMode || this.activePermissionMode
           if (message.session_id) this.sessionId = message.session_id
+          if (message.model) {
+            this.reportedModel = String(message.model)
+            this.postModels()
+          }
           this.post(
             {
               type: 'info',
@@ -832,6 +1078,154 @@ class ChatViewProvider {
     this.postConfig()
   }
 
+  /**
+   * Apply a model choice from the header picker.
+   *
+   * Within one provider the CLI can switch models on its own, so the running
+   * session keeps its context. Switching provider means switching endpoint
+   * and credential, which live in the process environment: the CLI has to be
+   * restarted, and it is restarted on the current transcript so the
+   * conversation survives.
+   */
+  async handleSelectModel(message) {
+    const providerId = String((message && message.providerId) || '')
+    let modelId = String((message && message.modelId) || '').trim()
+    if (!modelId) return
+
+    if (modelId === CUSTOM_MODEL_ID) {
+      const entered = await vscode.window.showInputBox({
+        title: 'FoolCode: 使用自定义模型',
+        prompt: '输入模型 ID',
+        placeHolder: '例如 deepseek-v4-pro[1m]',
+        value: this.activeModelId || '',
+      })
+      modelId = entered ? entered.trim() : ''
+      if (!modelId) {
+        this.postModels()
+        return
+      }
+    }
+
+    const provider = this.findProvider(providerId)
+    if (providerId && !provider) {
+      this.postModels()
+      return
+    }
+    if (provider && !provider.apiKey && !provider.authToken) {
+      void vscode.window.showErrorMessage(
+        `FoolCode: 供应商「${provider.label}」没有配置 apiKey 或 authToken。`,
+      )
+      this.postModels()
+      return
+    }
+
+    if (providerId === this.activeProviderId) {
+      await this.applyModel(modelId)
+      return
+    }
+    await this.switchProvider(providerId, modelId)
+  }
+
+  /** Switch the model of the running session (same provider). */
+  async applyModel(modelId) {
+    this.activeModelId = modelId
+    await this.persistModelSelection()
+    if (this.session) {
+      if (!this.session.setModel(modelId)) {
+        this.activeModelId = ''
+        void vscode.window.showErrorMessage(
+          'FoolCode: 无法切换模型（FoolCode 进程未就绪）。',
+        )
+      }
+    }
+    this.postModels()
+  }
+
+  /** Restart the CLI on another provider, keeping the conversation. */
+  async switchProvider(providerId, modelId) {
+    if (this.status === 'working' || this.status === 'starting') {
+      const answer = await vscode.window.showWarningMessage(
+        '切换供应商会重启 FoolCode CLI，并继续当前会话。',
+        { modal: true },
+        '切换',
+      )
+      if (answer !== '切换') {
+        this.postModels()
+        return
+      }
+    }
+
+    const transcript = this.currentTranscriptPath()
+    this.activeProviderId = providerId
+    this.activeModelId = modelId
+    await this.persistModelSelection()
+
+    this.sessionSwitch = this.resetSessionState()
+    if (transcript) {
+      this.resumeTarget = transcript
+      // Rebuild the changed-files list from the transcript: the tracker only
+      // saw the turns of the process that just went away.
+      try {
+        const items = loadTranscriptItems(transcript, {
+          limit: HISTORY_LIMIT - 1,
+        })
+        this.changes = trackTranscriptItems(items)
+        this.post(
+          { type: 'changes', files: summarizeChanges(this.changes) },
+          false,
+        )
+      } catch (error) {
+        this.output.appendLine(
+          `Could not re-read the transcript after the provider switch: ${error}`,
+        )
+      }
+    }
+
+    this.postModels()
+    this.output.appendLine(
+      `Switched model provider to ${providerId || 'default'} (${modelId}).`,
+    )
+
+    await this.sessionSwitch.catch(() => {})
+    this.sessionSwitch = null
+    void this.ensureSession()
+  }
+
+  /** Command palette entry point: pick a model from a quick pick. */
+  async pickModel() {
+    this.loadProviderConfig()
+    const items = []
+    for (const group of this.modelGroups()) {
+      items.push({ label: group.label, kind: vscode.QuickPickItemKind.Separator })
+      for (const model of group.models) {
+        items.push({
+          label: model.label,
+          description: model.id,
+          detail: group.label,
+          providerId: group.id,
+          modelId: model.id,
+        })
+      }
+    }
+    items.push({
+      label: '自定义模型…',
+      description: '输入任意模型 ID',
+      providerId: this.activeProviderId,
+      modelId: CUSTOM_MODEL_ID,
+    })
+
+    const picked = await vscode.window.showQuickPick(items, {
+      placeHolder: '选择模型 / 供应商',
+      matchOnDescription: true,
+      matchOnDetail: true,
+    })
+    if (!picked || picked.kind === vscode.QuickPickItemKind.Separator) return
+    await this.handleSelectModel({
+      providerId: picked.providerId,
+      modelId: picked.modelId,
+    })
+  }
+
   async handleOpenFile(message) {
     const requested = String(message.path || '')
     if (!requested) return
@@ -971,10 +1365,52 @@ class ChatViewProvider {
    */
   diffBase(filePath) {
     const absolute = this.changeAbsolutePath(filePath, this.sessionCwd())
-    return resolveBaseline({
+    const base = resolveBaseline({
       accepted: this.acceptedBaselines.get(baselineKey(absolute)),
       snapshot: this.changeSnapshot(absolute),
     })
+    if (!base) return base
+    return this.baselineWithAcceptedHunks(absolute, base)
+  }
+
+  /**
+   * Apply the hunks the user already accepted to a baseline.
+   *
+   * Accepting one hunk must remove just that hunk from the diff; the rest stay
+   * pending. Without this the open diff kept comparing against the original
+   * snapshot, so accepted lines stayed red/green until the whole file was
+   * accepted.
+   */
+  baselineWithAcceptedHunks(absolute, base) {
+    const signatures = acceptedSignaturesFor(this.acceptedHunks, absolute)
+    if (signatures.size === 0) return base
+
+    let current
+    try {
+      current = fs.readFileSync(absolute, 'utf8')
+    } catch {
+      return base
+    }
+
+    const beforeLines = splitLines(base.content)
+    const afterLines = splitLines(current)
+    const hunks = computeHunks(base.content, current)
+    const lines = applyAcceptedHunksToLines(
+      beforeLines,
+      afterLines,
+      hunks,
+      signatures,
+    )
+    // No accepted hunk is still present (the file changed again): leave the
+    // baseline byte-for-byte as it was.
+    if (
+      lines.length === beforeLines.length &&
+      lines.every((line, index) => line === beforeLines[index])
+    ) {
+      return base
+    }
+    const eol = base.content.includes('\r\n') ? '\r\n' : '\n'
+    return { ...base, content: lines.join(eol) }
   }
 
   /**
@@ -1137,6 +1573,9 @@ class ChatViewProvider {
     const absolute = path.normalize(filePath)
     this.acceptedHunks.add(`${absolute}:${signature}`)
     this.fireChangeLenses()
+    // The accepted hunk is now part of the baseline, so an open diff has to
+    // re-read it (otherwise the lines stay highlighted as changed).
+    this.refreshOpenDiff(absolute)
   }
 
   async rejectHunk(filePath, signature) {
@@ -1643,15 +2082,33 @@ function activate(context) {
   const configHome =
     process.env.FOOL_CONFIG_DIR || path.join(os.homedir(), '.fool')
 
+  // Load the provider list before seeding the model settings: a credential in
+  // the settings.json `providers` list is just as valid as one in `.env` or
+  // the `env` block, and the first-run template must not overwrite it.
+  provider.loadProviderConfig()
   const modelConfig = ensureModelSettings(
     configHome,
     modelEnvCandidates(config),
     message => output.appendLine(message),
   )
+  if (modelConfig.created) {
+    // Pick up the just-written template so the picker is populated right away.
+    provider.loadProviderConfig()
+  }
+  if (provider.providers.length > 0) {
+    output.appendLine(
+      `Model providers: ${provider.providers
+        .map(item => item.id)
+        .join(', ')}`,
+    )
+  }
   if (modelConfig.needsAttention) {
+    const lead = modelConfig.created
+      ? `FoolCode: 已在 ${modelConfig.settingsPath} 的 providers 中写入一个模型供应商模板。`
+      : `FoolCode: ${modelConfig.settingsPath} 的 providers 还没有可用的凭据。`
     void vscode.window
       .showWarningMessage(
-        `FoolCode: 模型配置模板已写入 ${modelConfig.settingsPath}。请补全 env.ANTHROPIC_AUTH_TOKEN（当前为占位值），然后新开会话。自动压缩阈值上限已设为 FOOL_CODE_AUTO_COMPACT_WINDOW=1000000，可按需调整。`,
+        `${lead}请补全 providers[].authToken 或 apiKey（当前为占位值），然后新开会话。`,
         '打开 settings.json',
         '稍后',
       )
@@ -1742,6 +2199,10 @@ function activate(context) {
     vscode.commands.registerCommand('foolcode.resumeSession', async () => {
       await provider.showSessionPicker()
     }),
+    vscode.commands.registerCommand('foolcode.selectModel', async () => {
+      await provider.revealDefault()
+      await provider.pickModel()
+    }),
     vscode.languages.registerCodeLensProvider(
       { scheme: 'file' },
       {
@@ -1771,7 +2232,11 @@ function activate(context) {
     ),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration('foolcode')) {
-        if (provider.surfaces.size > 0) provider.postConfig()
+        provider.loadProviderConfig()
+        if (provider.surfaces.size > 0) {
+          provider.postConfig()
+          provider.postModels()
+        }
       }
     }),
     selectionListener,

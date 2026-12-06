@@ -115,6 +115,50 @@ function hunkSignature(hunk, beforeLines, afterLines) {
 }
 
 /**
+ * Apply accepted hunks to the "before" side of a diff.
+ *
+ * A per-hunk Accept must hide only that hunk, not the whole file, so the
+ * baseline is rebuilt hunk by hunk: each accepted hunk's old range is replaced
+ * with its new range. Changes are applied bottom-up so earlier indexes stay
+ * valid. Signatures are position-independent, so the remaining hunks keep the
+ * identity the editor already knows.
+ *
+ * @param {string[]} beforeLines
+ * @param {string[]} afterLines
+ * @param {Array<{oldStart:number, oldLines:number, newStart:number, newLines:number}>} hunks
+ * @param {Set<string>} acceptedSignatures
+ * @returns {string[]} the adjusted before lines
+ */
+function applyAcceptedHunksToLines(
+  beforeLines,
+  afterLines,
+  hunks,
+  acceptedSignatures,
+) {
+  if (!acceptedSignatures || acceptedSignatures.size === 0) {
+    return beforeLines.slice()
+  }
+
+  const accepted = []
+  for (const hunk of hunks) {
+    const signature = hunkSignature(hunk, beforeLines, afterLines)
+    if (acceptedSignatures.has(signature)) accepted.push(hunk)
+  }
+  if (accepted.length === 0) return beforeLines.slice()
+
+  accepted.sort((a, b) => b.oldStart - a.oldStart)
+  const lines = beforeLines.slice()
+  for (const hunk of accepted) {
+    const replacement = afterLines.slice(
+      hunk.newStart,
+      hunk.newStart + hunk.newLines,
+    )
+    lines.splice(hunk.oldStart, hunk.oldLines, ...replacement)
+  }
+  return lines
+}
+
+/**
  * Revert one hunk: keep everything in afterLines, but replace the hunk's new
  * range with the corresponding old range.
  */
@@ -132,5 +176,6 @@ module.exports = {
   splitLines,
   computeHunks,
   hunkSignature,
+  applyAcceptedHunksToLines,
   revertHunk,
 }

@@ -46,7 +46,7 @@ function getChatHtml(webview, extensionUri) {
           <option value="plan">FoolCode · Plan</option>
           <option value="bypassPermissions">FoolCode · Bypass</option>
         </select>
-        <span id="model-badge" class="badge" hidden></span>
+        <select id="model-select" title="模型与供应商"></select>
         <span id="session-badge" class="badge muted" hidden></span>
         <span id="cwd-badge" class="badge muted" hidden></span>
       </div>
