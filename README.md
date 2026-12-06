@@ -54,7 +54,8 @@ FoolCode 基于 **Bun + TypeScript** 构建，提供流式对话、工具调用�
 | 工具循环（tool loop）   | Bash `tool_use` 可执行并返回结果              |
 | 交互式 REPL            | 已移除（CLI 只保留无头模式）                  |
 
-端到端检查使用 [scripts/mock-anthropic.ts](scripts/mock-anthropic.ts)，
+端到端检查由扩展测试套件完成（`vscode-extension/test/`，配合
+[vscode-extension/test/mock-write.ts](vscode-extension/test/mock-write.ts) 起的本地 mock），
 因此不会调用外部 API。
 
 ---
@@ -250,9 +251,8 @@ src/
 2. **构建期宏。** [compat/preload.ts](compat/preload.ts) 定义了 `MACRO` 对象
    （`VERSION`、`PACKAGE_URL` 等），这些平时由 `bun build --define` 注入。
    它同时负责 `FOOL_*` → `ANTHROPIC_*` / `FOOL_CODE_*` 的环境变量映射。
-3. **缺失模块。** 120 个运行时模块和 33 个文本资源由
-   [scripts/generate-missing-stubs.py](scripts/generate-missing-stubs.py)
-   生成为带有明确标记的占位符。
+3. **缺失模块。** 快照缺失的 120 个运行时模块和 33 个文本资源以带明确标记的
+   占位符形式随源码提供（文件头注释标明来源）。
 4. **原生与私有模块替身。** [compat/stubs/](compat/stubs) 下的 11 个桩覆盖
    音频采集、图像处理、按键修饰、Computer Use 等能力；
    图像处理回退到 `sharp`，差异着色使用快照自带的 TypeScript 移植版。

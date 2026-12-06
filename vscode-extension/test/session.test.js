@@ -3,9 +3,9 @@
 /**
  * Headless end-to-end test for the extension's CLI bridge.
  *
- * Prerequisites: scripts/mock-anthropic.ts is listening on 127.0.0.1:8787.
+ * Prerequisites: vscode-extension/test/mock-write.ts is listening on 127.0.0.1:8788.
  * Run from the repository root:
- *   bun run scripts/mock-anthropic.ts &
+ *   bun run vscode-extension/test/mock-write.ts &
  *   node vscode-extension/test/session.test.js
  *
  * The session runs the CLI bundled inside the extension; rebuild it first
