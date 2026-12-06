@@ -188,7 +188,7 @@ export function logAPIQuery({
   permissionMode?: PermissionMode
   querySource: string
   queryTracking?: QueryChainTracking
-  thinkingType?: 'adaptive' | 'enabled' | 'disabled'
+  thinkingType?: 'adaptive' | 'enabled' | 'disabled' | 'between_tools'
   effortValue?: EffortLevel | null
   fastMode?: boolean
   previousRequestId?: string | null

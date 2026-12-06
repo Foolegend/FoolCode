@@ -6,9 +6,10 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/grow
 import { getAPIProvider } from './model/providers.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import { isEnvTruthy } from './envUtils.js'
-import type { EffortLevel } from 'src/entrypoints/sdk/runtimeTypes.js'
 
-export type { EffortLevel }
+export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
+export type PersistableEffortLevel = 'low' | 'medium' | 'high' | 'max'
 
 export const EFFORT_LEVELS = [
   'low',
@@ -94,7 +95,7 @@ export function parseEffortValue(value: unknown): EffortValue | undefined {
  */
 export function toPersistableEffort(
   value: EffortValue | undefined,
-): EffortLevel | undefined {
+): PersistableEffortLevel | undefined {
   if (value === 'low' || value === 'medium' || value === 'high') {
     return value
   }

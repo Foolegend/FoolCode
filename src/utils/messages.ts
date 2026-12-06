@@ -373,6 +373,8 @@ function baseCreateAssistantMessage({
     inference_geo: null,
     iterations: null,
     speed: null,
+    fallback_credit: null,
+    output_tokens_details: null,
   },
 }: {
   content: BetaContentBlock[]

@@ -1,5 +1,9 @@
 import type { Anthropic } from '@anthropic-ai/sdk'
-import type { BetaMessageParam as MessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
+import type {
+  BetaContentBlockParam,
+  BetaMessageParam as MessageParam,
+  BetaToolResultBlockParam,
+} from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 // @aws-sdk/client-bedrock-runtime is imported dynamically in countTokensWithBedrock()
 // to defer ~279KB of AWS SDK code until a Bedrock call is actually made
 import type { CountTokensCommandInput } from '@aws-sdk/client-bedrock-runtime'
@@ -368,12 +372,14 @@ export function roughTokenCountEstimationForMessage(message: {
   return 0
 }
 
+type TokenCountContentBlock =
+  | Anthropic.ContentBlock
+  | Anthropic.ContentBlockParam
+  | BetaContentBlockParam
+  | Exclude<NonNullable<BetaToolResultBlockParam['content']>, string>[number]
+
 function roughTokenCountEstimationForContent(
-  content:
-    | string
-    | Array<Anthropic.ContentBlock>
-    | Array<Anthropic.ContentBlockParam>
-    | undefined,
+  content: string | Array<TokenCountContentBlock> | undefined,
 ): number {
   if (!content) {
     return 0
@@ -389,7 +395,7 @@ function roughTokenCountEstimationForContent(
 }
 
 function roughTokenCountEstimationForBlock(
-  block: string | Anthropic.ContentBlock | Anthropic.ContentBlockParam,
+  block: string | TokenCountContentBlock,
 ): number {
   if (typeof block === 'string') {
     return roughTokenCountEstimation(block)

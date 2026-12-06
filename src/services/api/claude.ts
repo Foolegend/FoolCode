@@ -556,7 +556,6 @@ export async function verifyApiKey(
             model,
             max_tokens: 1,
             messages,
-            temperature: 1,
             ...(betas.length > 0 && { betas }),
             metadata: getAPIMetadata(),
             ...getExtraBodyParams(),
@@ -937,14 +936,17 @@ function getPreviousRequestIdFromMessages(
   return undefined
 }
 
+type BetaToolResultContent =
+  Exclude<NonNullable<BetaToolResultBlockParam['content']>, string>[number]
+
 function isMedia(
-  block: BetaContentBlockParam,
+  block: BetaContentBlockParam | BetaToolResultContent,
 ): block is BetaImageBlockParam | BetaRequestDocumentBlock {
   return block.type === 'image' || block.type === 'document'
 }
 
 function isToolResult(
-  block: BetaContentBlockParam,
+  block: BetaContentBlockParam | BetaToolResultContent,
 ): block is BetaToolResultBlockParam {
   return block.type === 'tool_result'
 }
