@@ -140,6 +140,34 @@ function parseLines(text, { skipFirst = false } = {}) {
   return entries
 }
 
+const ALLOWED_IMAGE_MEDIA_TYPE = /^image\/(?:png|jpeg|gif|webp)$/
+const BASE64_DATA = /^[A-Za-z0-9+/=]+$/
+
+/**
+ * Extract base64 image blocks from a recorded user message so replayed
+ * sessions can still show (and resend) pasted screenshots. Only the media
+ * types accepted by the composer are kept, and the payload must look like
+ * base64 — the webview renders it into a data: URL.
+ */
+function imagesFromContent(content) {
+  if (!Array.isArray(content)) return []
+  const images = []
+  for (const block of content) {
+    if (!block || block.type !== 'image') continue
+    const source = block.source
+    if (!source || source.type !== 'base64') continue
+    if (typeof source.data !== 'string' || !BASE64_DATA.test(source.data)) continue
+    if (typeof source.media_type !== 'string') continue
+    if (!ALLOWED_IMAGE_MEDIA_TYPE.test(source.media_type)) continue
+    images.push({
+      mediaType: source.media_type,
+      data: source.data,
+      name: 'pasted-image',
+    })
+  }
+  return images
+}
+
 function textFromContent(content) {
   if (!Array.isArray(content)) return ''
   const parts = []
@@ -419,7 +447,14 @@ function loadTranscriptItems(filePath, options = {}) {
     if (entry.type === 'user') {
       const content = entry.message && entry.message.content
       const text = textFromContent(content)
-      if (text) items.push({ type: 'userMessage', text })
+      const images = imagesFromContent(content)
+      if (text || images.length > 0) {
+        items.push({
+          type: 'userMessage',
+          text,
+          ...(images.length > 0 && { images }),
+        })
+      }
       if (
         Array.isArray(content) &&
         content.some(block => block && block.type === 'tool_result')

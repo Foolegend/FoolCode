@@ -290,6 +290,58 @@ test('loadTranscriptItems converts a transcript to webview replay items', () => 
   fs.rmSync(home, { recursive: true, force: true })
 })
 
+test('loadTranscriptItems restores user images from a transcript', () => {
+  const home = tempDir()
+  const cwd = path.join(home, 'work')
+  const sessionId = SESSION_A
+  const filePath = writeSession(home, cwd, sessionId, [
+    {
+      type: 'user',
+      isSidechain: false,
+      cwd,
+      sessionId,
+      message: {
+        role: 'user',
+        content: [
+          { type: 'text', text: '看看这个截图' },
+          {
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: 'image/png',
+              data: 'iVBORw0KGgoAAAANSUhEUg==',
+            },
+          },
+          {
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: 'image/svg+xml',
+              data: 'PHN2Zz48L3N2Zz4=',
+            },
+          },
+        ],
+      },
+    },
+  ])
+
+  const items = loadTranscriptItems(filePath)
+  assert.strictEqual(items.length, 1)
+  assert.deepStrictEqual(items[0], {
+    type: 'userMessage',
+    text: '看看这个截图',
+    images: [
+      {
+        mediaType: 'image/png',
+        data: 'iVBORw0KGgoAAAANSUhEUg==',
+        name: 'pasted-image',
+      },
+    ],
+  })
+
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
 test('loadTranscriptItems returns [] for missing files', () => {
   assert.deepStrictEqual(
     loadTranscriptItems(path.join(tempDir(), 'missing.jsonl')),

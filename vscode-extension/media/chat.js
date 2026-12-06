@@ -343,21 +343,39 @@
     return { wrap, bubble, blocks }
   }
 
+  function normalizeImages(images) {
+    const list = Array.isArray(images) ? images : []
+    const out = []
+    for (const image of list) {
+      if (!image || typeof image.data !== 'string' || !image.data) continue
+      out.push({
+        mediaType: image.mediaType || image.media_type || 'image/png',
+        data: image.data,
+        name: image.name || 'pasted-image',
+      })
+    }
+    return out
+  }
+
   function addUserMessage(text, images) {
     const message = appendMessage('user')
-    const list = Array.isArray(images) ? images : []
+    const list = normalizeImages(images)
     if (list.length > 0) {
       const wrap = document.createElement('div')
       wrap.className = 'user-images'
       for (const image of list) {
-        if (!image || typeof image.data !== 'string') continue
         const element = document.createElement('img')
         element.className = 'user-image'
         element.alt = image.name || 'Pasted image'
-        element.src = `data:${image.mediaType || image.media_type || 'image/png'};base64,${image.data}`
+        element.title = '点击查看大图'
+        element.src = `data:${image.mediaType};base64,${image.data}`
+        element.addEventListener('click', event => {
+          event.stopPropagation()
+          openImagePreview(element.src, element.alt)
+        })
         wrap.appendChild(element)
       }
-      if (wrap.children.length > 0) message.blocks.appendChild(wrap)
+      message.blocks.appendChild(wrap)
     }
     if (text) {
       const pre = document.createElement('div')
@@ -365,7 +383,95 @@
       pre.textContent = text
       message.blocks.appendChild(pre)
     }
+    if (text || list.length > 0) {
+      // Clicking a sent message loads it back into the composer so the user
+      // can review, edit, and send it again.
+      message.bubble.classList.add('user-restorable')
+      message.bubble.title = '点击载入这条消息，可编辑后重新发送'
+      message.bubble.addEventListener('click', event => {
+        if (event.target.closest && event.target.closest('img, a, button')) {
+          return
+        }
+        const selection = window.getSelection ? window.getSelection() : null
+        if (selection && selection.toString()) return
+        restoreUserMessage(text || '', list)
+      })
+      const resend = document.createElement('button')
+      resend.className = 'msg-resend'
+      resend.type = 'button'
+      resend.textContent = '↩'
+      resend.title = '载入到输入框，编辑后重新发送'
+      resend.addEventListener('click', event => {
+        event.stopPropagation()
+        restoreUserMessage(text || '', list)
+      })
+      message.bubble.appendChild(resend)
+    }
     scrollToBottom(true)
+  }
+
+  function restoreUserMessage(text, images) {
+    const restored = normalizeImages(images)
+    const draft = dom.input.value
+    const hasDraft = draft.trim().length > 0 || state.images.length > 0
+    if (hasDraft) {
+      if (text) dom.input.value = `${draft.replace(/\s*$/, '')}\n\n${text}`
+    } else {
+      dom.input.value = text || ''
+    }
+    const seen = new Set(state.images.map(image => image.data))
+    for (const image of restored) {
+      if (seen.has(image.data)) continue
+      seen.add(image.data)
+      state.images.push(image)
+    }
+    renderAttachments()
+    autoResize()
+    updateSendState()
+    dom.input.focus()
+    const end = dom.input.value.length
+    if (dom.input.setSelectionRange) dom.input.setSelectionRange(end, end)
+    dom.hint.textContent = '已载入之前发送的内容，编辑后按 Enter 重新发送'
+  }
+
+  // Full-size preview for images in the transcript and attachment strip.
+  let imagePreview = null
+  let imagePreviewKeyHandler = null
+
+  function closeImagePreview() {
+    if (!imagePreview) return
+    imagePreview.remove()
+    imagePreview = null
+    if (imagePreviewKeyHandler) {
+      document.removeEventListener('keydown', imagePreviewKeyHandler, true)
+      imagePreviewKeyHandler = null
+    }
+  }
+
+  function openImagePreview(src, alt) {
+    if (!src) return
+    closeImagePreview()
+    const overlay = document.createElement('div')
+    overlay.className = 'image-preview'
+    const img = document.createElement('img')
+    img.src = src
+    img.alt = alt || 'Image preview'
+    const hint = document.createElement('div')
+    hint.className = 'image-preview-hint'
+    hint.textContent = '点击空白处或按 Esc 关闭'
+    overlay.appendChild(img)
+    overlay.appendChild(hint)
+    overlay.addEventListener('click', event => {
+      if (event.target === overlay) closeImagePreview()
+    })
+    document.body.appendChild(overlay)
+    imagePreview = overlay
+    imagePreviewKeyHandler = event => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      closeImagePreview()
+    }
+    document.addEventListener('keydown', imagePreviewKeyHandler, true)
   }
 
   function addSystemNote(text, variant) {
@@ -731,7 +837,7 @@
     scrollToBottom()
   }
 
-  function handleResult(ev) {
+  function handleResult(ev, interrupted) {
     if (ev.subtype === 'success') {
       const parts = ['Done']
       if (Number.isFinite(ev.num_turns)) parts.push(`${ev.num_turns} turns`)
@@ -742,6 +848,14 @@
         parts.push(`$${ev.total_cost_usd.toFixed(4)}`)
       }
       state.lastStats = parts.join(' · ')
+      dom.hint.textContent = state.lastStats
+    } else if (interrupted && ev.subtype === 'error_during_execution') {
+      // The user pressed Stop: the CLI aborts the request and reports the
+      // turn as error_during_execution with the raw abort stack. That is not
+      // a failure, so show a neutral note instead of a red error bubble.
+      state.stream = null
+      addSystemNote('Interrupted')
+      state.lastStats = 'Interrupted'
       dom.hint.textContent = state.lastStats
     } else {
       const message =
@@ -763,7 +877,7 @@
     scrollToBottom(true)
   }
 
-  function handleEvent(ev) {
+  function handleEvent(ev, interrupted) {
     if (!ev || typeof ev !== 'object') return
     switch (ev.type) {
       case 'assistant':
@@ -776,7 +890,7 @@
         handleUserEvent(ev)
         break
       case 'result':
-        handleResult(ev)
+        handleResult(ev, interrupted)
         break
       case 'system':
         if (ev.subtype === 'init') {
@@ -1825,7 +1939,7 @@
         setStatus('working')
         break
       case 'event':
-        handleEvent(message.event)
+        handleEvent(message.event, message.interrupted === true)
         break
       case 'permissionRequest':
         addPermissionCard(message)
@@ -1860,7 +1974,7 @@
               addUserMessage(item.text, item.images)
               break
             case 'event':
-              handleEvent(item.event)
+              handleEvent(item.event, item.interrupted === true)
               break
             case 'permissionRequest':
               addPermissionCard(item)
@@ -1916,7 +2030,7 @@
       .map(
         (image, index) =>
           `<div class="attachment" title="${escapeAttr(image.name || 'Pasted image')}">` +
-          `<img src="data:${escapeAttr(image.mediaType)};base64,${image.data}" alt="">` +
+          `<img src="data:${escapeAttr(image.mediaType)};base64,${image.data}" alt="${escapeAttr(image.name || 'Pasted image')}">` +
           `<button class="attachment-remove" data-index="${index}" title="Remove image">✕</button>` +
           '</div>',
       )
@@ -2041,6 +2155,11 @@
 
   if (dom.attachments) {
     dom.attachments.addEventListener('click', event => {
+      const image = event.target.closest && event.target.closest('img')
+      if (image) {
+        openImagePreview(image.src, image.alt)
+        return
+      }
       const button =
         event.target.closest && event.target.closest('.attachment-remove')
       if (!button) return

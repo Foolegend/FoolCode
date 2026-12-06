@@ -231,6 +231,10 @@ class ChatViewProvider {
     this.commandsPayload = null
     this.interruptTimer = null
     this.forcingStop = false
+    // Set when the user asks to stop the current turn so the resulting
+    // error_during_execution (the CLI reports an aborted request that way)
+    // is shown as "Interrupted" instead of a red failure bubble.
+    this.stopRequested = false
     this.sessionPromise = null
     this.sessionSwitch = null
     this.sessionEpoch = 0
@@ -605,6 +609,7 @@ class ChatViewProvider {
     const imageList = normalizeImages(images)
     if (!userText && imageList.length === 0) return
 
+    this.stopRequested = false
     const session = await this.ensureSession()
     if (!session) {
       this.postStatus('idle')
@@ -928,7 +933,17 @@ class ChatViewProvider {
           this.interruptTimer = null
         }
         this.forcingStop = false
-        this.post({ type: 'event', event: message })
+        // A user-requested stop aborts the in-flight request, which the CLI
+        // reports as error_during_execution. Tell the webview so it renders
+        // "Interrupted" rather than the raw abort stack.
+        const interrupted =
+          this.stopRequested && message.subtype === 'error_during_execution'
+        this.stopRequested = false
+        this.post({
+          type: 'event',
+          event: message,
+          ...(interrupted && { interrupted: true }),
+        })
         this.postStatus('idle')
         return
       }
@@ -973,6 +988,7 @@ class ChatViewProvider {
   handleInterrupt() {
     const session = this.session
     if (!session) return
+    this.stopRequested = true
     session.interrupt()
     if (this.status !== 'working' && this.status !== 'starting') return
 
@@ -1294,6 +1310,7 @@ class ChatViewProvider {
       this.interruptTimer = null
     }
     this.forcingStop = false
+    this.stopRequested = false
     const closing = this.session
       ? this.session.close().catch(() => {})
       : Promise.resolve()
@@ -2261,7 +2278,9 @@ function activate(context) {
       await provider.showDeleteSessionPicker()
     }),
     vscode.commands.registerCommand('foolcode.stop', async () => {
-      if (provider.session) provider.session.interrupt()
+      if (!provider.session) return
+      provider.stopRequested = true
+      provider.session.interrupt()
     }),
     vscode.commands.registerCommand('foolcode.diff.accept', () =>
       ideHost.acceptActiveDiff(),

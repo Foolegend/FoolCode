@@ -333,6 +333,74 @@ textarea:focus-visible {
   border-radius: 6px;
   border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
   display: block;
+  cursor: zoom-in;
+}
+
+/* Clicking a sent message reloads it into the composer. */
+.msg.user .bubble.user-restorable {
+  position: relative;
+  padding-right: 30px;
+  cursor: pointer;
+}
+
+.msg.user .bubble.user-restorable:hover {
+  border-color: var(--vscode-focusBorder, rgba(128, 128, 128, 0.6));
+}
+
+.msg-resend {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  border-radius: 4px;
+  background: var(--vscode-editorWidget-background, rgba(40, 40, 40, 0.9));
+  color: var(--vscode-foreground);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.msg.user .bubble:hover .msg-resend,
+.msg-resend:focus-visible {
+  opacity: 1;
+}
+
+/* Full-size image preview. */
+.image-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.72);
+  cursor: zoom-out;
+}
+
+.image-preview img {
+  max-width: 92vw;
+  max-height: 84vh;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  cursor: default;
+}
+
+.image-preview-hint {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.attachment img {
+  cursor: zoom-in;
 }
 
 .system-note {

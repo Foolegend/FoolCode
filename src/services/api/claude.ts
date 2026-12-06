@@ -2706,6 +2706,15 @@ async function* queryModel(
           errorModel = fallbackError.retryContext.model
         }
 
+        // A user abort is not an API failure. Returning before logAPIError
+        // keeps the expected abort stack out of the in-memory error buffer
+        // (which becomes result.errors[] and is surfaced as a red "Turn ended
+        // with an error" bubble in SDK clients like the VS Code extension).
+        if (error instanceof APIUserAbortError) {
+          releaseStreamResources()
+          return
+        }
+
         if (error instanceof APIError) {
           extractQuotaStatusFromError(error)
         }
@@ -2735,11 +2744,6 @@ async function* queryModel(
           previousRequestId,
         })
 
-        if (error instanceof APIUserAbortError) {
-          releaseStreamResources()
-          return
-        }
-
         yield getAssistantMessageFromError(error, errorModel, {
           messages,
           messagesForAPI,
@@ -2758,6 +2762,15 @@ async function* queryModel(
       if (errorFromRetry instanceof CannotRetryError) {
         error = errorFromRetry.originalError
         errorModel = errorFromRetry.retryContext.model
+      }
+
+      // Don't yield an assistant error message for user aborts, and don't
+      // log them as API errors — the interruption message is handled in
+      // query.ts, and logAPIError feeds result.errors[] (which SDK clients
+      // turn into a red "Turn ended with an error" bubble).
+      if (error instanceof APIUserAbortError) {
+        releaseStreamResources()
+        return
       }
 
       // Extract quota status from error headers if it's a rate limit error
@@ -2790,13 +2803,6 @@ async function* queryModel(
         fastMode: isFastModeRequest,
         previousRequestId,
       })
-
-      // Don't yield an assistant error message for user aborts
-      // The interruption message is handled in query.ts
-      if (error instanceof APIUserAbortError) {
-        releaseStreamResources()
-        return
-      }
 
       yield getAssistantMessageFromError(error, errorModel, {
         messages,
