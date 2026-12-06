@@ -17,7 +17,8 @@ const path = require('node:path')
 
 const {
   loadProviders,
-  providerEnv,
+  readSelection,
+  updateSelection,
   resolveCurrentRouting,
   providerFromEnv,
   isFirstPartyBaseUrl,
@@ -156,51 +157,71 @@ test('leaves an unparseable settings file alone', () => {
   fs.rmSync(home, { recursive: true, force: true })
 })
 
-test('builds the CLI environment for a provider', () => {
-  const provider = normalizeProvider({
-    id: 'deepseek',
-    baseUrl: 'https://api.deepseek.com/anthropic',
-    authToken: 'sk-token',
-    models: ['deepseek-v4-pro', 'deepseek-flash'],
-    defaultModel: 'deepseek-v4-pro',
-    smallFastModel: 'deepseek-flash',
-    env: { ANTHROPIC_CUSTOM_HEADERS: 'X-Test: 1' },
+test('reads the provider/model selection from settings.json', () => {
+  const home = tempHome()
+  writeSettings(home, {
+    provider: 'deepseek',
+    model: 'deepseek-v4-pro[1m]',
+    providers: [{ id: 'deepseek', models: ['deepseek-flash'] }],
+  })
+  assert.deepStrictEqual(readSelection(home), {
+    providerId: 'deepseek',
+    modelId: 'deepseek-v4-pro[1m]',
   })
 
-  const env = providerEnv(provider, 'deepseek-v4-pro')
-  assert.strictEqual(env.ANTHROPIC_BASE_URL, 'https://api.deepseek.com/anthropic')
-  assert.strictEqual(env.ANTHROPIC_AUTH_TOKEN, 'sk-token')
-  assert.strictEqual(env.ANTHROPIC_MODEL, 'deepseek-v4-pro')
-  assert.strictEqual(env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'deepseek-v4-pro')
-  assert.strictEqual(env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'deepseek-v4-pro')
-  assert.strictEqual(env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'deepseek-flash')
-  assert.strictEqual(env.ANTHROPIC_SMALL_FAST_MODEL, 'deepseek-flash')
-  assert.strictEqual(env.FOOL_CODE_PROVIDER_MANAGED_BY_HOST, '1')
-  assert.strictEqual(env.ANTHROPIC_CUSTOM_HEADERS, 'X-Test: 1')
+  // An id with no usable characters is not a selection.
+  writeSettings(home, { provider: '!!!' })
+  assert.deepStrictEqual(readSelection(home), { providerId: '', modelId: '' })
+
+  fs.rmSync(home, { recursive: true, force: true })
 })
 
-test('omits the host-managed flag for an implicit provider', () => {
-  const provider = providerFromEnv({
-    baseUrl: 'https://api.minimax.cn/anthropic',
-    authToken: 'sk-token',
-    model: 'MiniMax-M3.1-Flash',
+test('updateSelection preserves other settings and clears removed keys', () => {
+  const home = tempHome()
+  const settingsPath = path.join(home, 'settings.json')
+  writeSettings(home, {
+    env: { FOOL_CODE_AUTO_COMPACT_WINDOW: '1000000' },
+    providers: [{ id: 'deepseek', models: ['deepseek-flash'] }],
+    provider: 'old',
+    model: 'old-model',
   })
-  const env = providerEnv(provider, 'MiniMax-M3.1-Flash', { managed: false })
-  assert.strictEqual(env.FOOL_CODE_PROVIDER_MANAGED_BY_HOST, undefined)
-  assert.strictEqual(env.ANTHROPIC_MODEL, 'MiniMax-M3.1-Flash')
-  assert.strictEqual(env.ANTHROPIC_AUTH_TOKEN, 'sk-token')
+
+  updateSelection(home, { providerId: 'deepseek', modelId: 'deepseek-flash' })
+  let settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+  assert.strictEqual(settings.provider, 'deepseek')
+  assert.strictEqual(settings.model, 'deepseek-flash')
+  assert.deepStrictEqual(settings.env, {
+    FOOL_CODE_AUTO_COMPACT_WINDOW: '1000000',
+  })
+  assert.strictEqual(settings.providers.length, 1)
+
+  // Empty values remove the keys instead of writing empty strings.
+  updateSelection(home, { providerId: '', modelId: '' })
+  settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+  assert.strictEqual('provider' in settings, false)
+  assert.strictEqual('model' in settings, false)
+  assert.deepStrictEqual(settings.env, {
+    FOOL_CODE_AUTO_COMPACT_WINDOW: '1000000',
+  })
+
+  fs.rmSync(home, { recursive: true, force: true })
 })
 
-test('falls back to the selected model for the background model', () => {
-  const provider = normalizeProvider({
-    id: 'x',
-    models: ['only-model'],
-  })
-  const env = providerEnv(provider, 'only-model')
-  assert.strictEqual(env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'only-model')
-  assert.strictEqual(env.ANTHROPIC_SMALL_FAST_MODEL, 'only-model')
-  assert.strictEqual(env.ANTHROPIC_API_KEY, undefined)
-  assert.strictEqual(env.ANTHROPIC_AUTH_TOKEN, undefined)
+test('updateSelection creates settings.json when it is missing', () => {
+  const home = tempHome()
+  updateSelection(home, { providerId: 'deepseek', modelId: 'deepseek-flash' })
+  const settings = JSON.parse(
+    fs.readFileSync(path.join(home, 'settings.json'), 'utf8'),
+  )
+  assert.strictEqual(settings.provider, 'deepseek')
+  assert.strictEqual(settings.model, 'deepseek-flash')
+  if (process.platform !== 'win32') {
+    assert.strictEqual(
+      fs.statSync(path.join(home, 'settings.json')).mode & 0o777,
+      0o600,
+    )
+  }
+  fs.rmSync(home, { recursive: true, force: true })
 })
 
 test('turns a legacy env routing into a provider', () => {

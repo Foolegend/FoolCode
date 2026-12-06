@@ -281,11 +281,6 @@ class FoolCodeSession extends EventEmitter {
     if (this.permissionMode && this.permissionMode !== 'default') {
       args.push('--permission-mode', this.permissionMode)
     }
-    if (this.options.model) {
-      // Start on a specific model. The CLI also accepts it through
-      // ANTHROPIC_MODEL, but the flag is explicit about the session's model.
-      args.push('--model', this.options.model)
-    }
     if (this.options.mcpConfig) {
       args.push('--mcp-config', this.options.mcpConfig)
     }

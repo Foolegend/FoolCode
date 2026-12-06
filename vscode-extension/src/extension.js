@@ -12,7 +12,8 @@ const { getChatHtml } = require('./webviewHtml')
 const { ensureModelSettings } = require('./modelSettings')
 const {
   loadProviders,
-  providerEnv,
+  readSelection,
+  updateSelection,
   resolveCurrentRouting,
   providerFromEnv,
   isFirstPartyBaseUrl,
@@ -244,11 +245,6 @@ class ChatViewProvider {
     this.reportedModel = ''
     this.cliModels = []
     this.currentRouting = { baseUrl: '', model: '', token: '' }
-    const stored = context.globalState.get('foolcode.modelSelection')
-    if (stored && typeof stored === 'object') {
-      this.activeProviderId = String(stored.providerId || '')
-      this.activeModelId = String(stored.modelId || '')
-    }
   }
 
   findProvider(providerId) {
@@ -274,7 +270,9 @@ class ChatViewProvider {
     })
 
     // A routing-only `env` block, `.env` file or process environment is shown
-    // as one implicit provider, so the picker always speaks in providers.
+    // as one implicit provider, so the picker always speaks in providers. The
+    // CLI resolves it from the environment on its own; this entry is display
+    // only and is never written to settings.json.
     const providers = result.providers.slice()
     if (providers.length === 0) {
       const implicit = providerFromEnv(this.currentRouting)
@@ -282,15 +280,22 @@ class ChatViewProvider {
     }
     this.providers = providers
 
-    if (!this.findProvider(this.activeProviderId)) {
-      if (this.activeProviderId && providers.length > 0) {
-        this.output.appendLine(
-          `Unknown model provider "${this.activeProviderId}"; falling back to "${providers[0].id}".`,
-        )
-      }
-      this.activeProviderId = providers.length > 0 ? providers[0].id : ''
-      this.activeModelId = ''
+    // The selection lives in settings.json so a terminal run sees it too.
+    const selection = readSelection(configHome)
+    const selected = this.findProvider(selection.providerId)
+    if (!selected && selection.providerId) {
+      this.output.appendLine(
+        `Unknown model provider "${selection.providerId}"; falling back to "${
+          providers[0] ? providers[0].id : 'the default configuration'
+        }".`,
+      )
     }
+    this.activeProviderId = selected
+      ? selected.id
+      : providers.length > 0
+        ? providers[0].id
+        : ''
+    this.activeModelId = selection.modelId
     return this.providers
   }
 
@@ -311,19 +316,6 @@ class ChatViewProvider {
         this.currentRouting.model ||
         '',
     }
-  }
-
-  /**
-   * The model a new CLI process should start with.
-   *
-   * With a provider, start on the selected (or default) model of that
-   * provider. Without one, only a model the user picked explicitly is pinned,
-   * so the CLI keeps resolving it from the environment on its own.
-   */
-  startupModel() {
-    const provider = this.findProvider(this.activeProviderId)
-    if (provider) return this.activeModelId || provider.defaultModel
-    return this.activeModelId || ''
   }
 
   /**
@@ -399,32 +391,20 @@ class ChatViewProvider {
     this.post(this.modelPayload(), false)
   }
 
-  persistModelSelection() {
-    return this.context.globalState.update('foolcode.modelSelection', {
-      providerId: this.activeProviderId,
-      modelId: this.activeModelId,
-    })
-  }
-
   /**
-   * Environment for a CLI process started on the selected provider.
-   *
-   * Undefined means "do not touch the environment": the CLI then keeps using
-   * its own configuration (`.env`, `~/.fool/settings.json`, ...).
+   * Store the selection in settings.json. The CLI (both the one this panel
+   * launches and a terminal run) reads these keys, so one write keeps every
+   * entry point in sync.
    */
-  sessionProviderEnv() {
+  persistSelection() {
     const provider = this.findProvider(this.activeProviderId)
-    if (!provider) return undefined
-    const selection = this.modelSelection()
-    const env = providerEnv(provider, selection.modelId, {
-      managed: !provider.implicit,
-    })
-    if (!provider.apiKey && !provider.authToken) {
-      // Never send another vendor's credential to this endpoint.
-      env.ANTHROPIC_AUTH_TOKEN = null
-      env.ANTHROPIC_API_KEY = null
+    const providerId = provider && !provider.implicit ? provider.id : ''
+    const modelId = this.modelSelection().modelId
+    try {
+      updateSelection(configHomePath(), { providerId, modelId })
+    } catch (error) {
+      this.output.appendLine(`Failed to save the model selection: ${error}`)
     }
-    return env
   }
 
   setIdeServer(ideServer, ideHost) {
@@ -742,10 +722,6 @@ class ChatViewProvider {
         bunPath: config.bunPath,
         permissionMode: config.permissionMode,
         envFile,
-        // Only set when a provider is selected: otherwise the CLI keeps using
-        // its own routing (.env, ~/.fool/settings.json).
-        env: this.sessionProviderEnv(),
-        model: this.startupModel() || undefined,
         resume: this.resumeTarget,
         extraArgs: config.extraArgs,
         mcpConfig: ideAvailable
@@ -823,6 +799,7 @@ class ChatViewProvider {
     session.on('modelError', ({ model, error }) => {
       if (this.session !== session) return
       this.activeModelId = ''
+      this.persistSelection()
       this.output.appendLine(`Failed to switch model to ${model}: ${error}`)
       this.post(
         { type: 'notice', text: `无法切换到模型 ${model}：${error}` },
@@ -958,6 +935,7 @@ class ChatViewProvider {
       default:
         if (message.type === 'user') {
           commitToolResults(this.changes, this.pendingToolUses, message)
+          this.pruneAcceptedChanges()
           this.post(
             { type: 'changes', files: summarizeChanges(this.changes) },
             false,
@@ -1129,10 +1107,11 @@ class ChatViewProvider {
   /** Switch the model of the running session (same provider). */
   async applyModel(modelId) {
     this.activeModelId = modelId
-    await this.persistModelSelection()
+    this.persistSelection()
     if (this.session) {
       if (!this.session.setModel(modelId)) {
         this.activeModelId = ''
+        this.persistSelection()
         void vscode.window.showErrorMessage(
           'FoolCode: 无法切换模型（FoolCode 进程未就绪）。',
         )
@@ -1158,7 +1137,7 @@ class ChatViewProvider {
     const transcript = this.currentTranscriptPath()
     this.activeProviderId = providerId
     this.activeModelId = modelId
-    await this.persistModelSelection()
+    this.persistSelection()
 
     this.sessionSwitch = this.resetSessionState()
     if (transcript) {
@@ -1170,6 +1149,11 @@ class ChatViewProvider {
           limit: HISTORY_LIMIT - 1,
         })
         this.changes = trackTranscriptItems(items)
+        // The transcript counts every edit the session ever made. Drop the
+        // files whose current content matches the baseline the user already
+        // accepted, and recount the rest against that baseline, so accepted
+        // work does not come back for review after a provider switch.
+        this.recountChangesFromDisk()
         this.post(
           { type: 'changes', files: summarizeChanges(this.changes) },
           false,
@@ -1666,6 +1650,61 @@ class ChatViewProvider {
       }
     }
     this.postChanges()
+  }
+
+  /**
+   * Drop changed-file entries that already match an accepted baseline.
+   *
+   * A tool result can land after the user accepted the file (the edit was
+   * applied, the result was still queued). Committing it would list work the
+   * user already signed off on, so compare the file against its baseline and
+   * forget the entry when they are equal.
+   */
+  pruneAcceptedChanges() {
+    if (this.acceptedBaselines.size === 0) return
+    const cwd = this.sessionCwd()
+    for (const [key] of [...this.changes.entries()]) {
+      const absolute = this.changeAbsolutePath(key, cwd)
+      const accepted = this.acceptedBaselines.get(baselineKey(absolute))
+      if (accepted === undefined) continue
+      try {
+        if (fs.readFileSync(absolute, 'utf8') === accepted) {
+          this.changes.delete(key)
+        }
+      } catch {
+        // Unreadable: leave it to the normal review flow.
+      }
+    }
+  }
+
+  /**
+   * Recount `this.changes` against each file's current baseline.
+   *
+   * Used after rebuilding the tracker from a transcript: the transcript only
+   * knows edit inputs, not what the user already accepted. Files that match
+   * their baseline have no pending change and are dropped; the rest get the
+   * same counts the diff view shows.
+   */
+  recountChangesFromDisk() {
+    for (const [key, entry] of [...this.changes.entries()]) {
+      const absolute = this.changeAbsolutePath(key, this.sessionCwd())
+      const base = this.diffBase(absolute)
+      if (!base) continue
+      let current
+      try {
+        current = fs.readFileSync(absolute, 'utf8')
+      } catch {
+        this.changes.delete(key)
+        continue
+      }
+      const hunks = computeHunks(base.content, current)
+      if (hunks.length === 0) {
+        this.changes.delete(key)
+        continue
+      }
+      entry.added = hunks.reduce((sum, hunk) => sum + hunk.newLines, 0)
+      entry.removed = hunks.reduce((sum, hunk) => sum + hunk.oldLines, 0)
+    }
   }
 
   /** Transcript holding the current session's file-history checkpoints. */

@@ -171,12 +171,16 @@ CLI 的 settings schema 对未知顶层键是透传的，所以 `providers` 键�
 字段值支持 `${env:VAR}` 插值。首次运行时会写入一个供应商模板（见下文），不再写入
 `env` 块。
 
+**扩展只负责选择，不负责拼路由**：选定供应商/模型后，扩展把
+`settings.json` 的 `provider` / `model` 两个键写进去，路由由 CLI 自己解析
+（`src/utils/model/configuredProviders.ts`）。所以终端里直接跑 `FoolCode` 用的是同一套
+供应商，不需要第二份配置。
+
 **旧配置兼容**：如果 `providers` 为空，扩展会把现有的
 `settings.json.env` / `.env` / 进程环境里的路由**当作一个名为「默认配置」的隐式
 供应商**显示在下拉框里（只在内存中合成，不写回文件）。所以以前只配了 `env` 的
 用户可以继续用；想正式迁移时，把 `env` 里的 `ANTHROPIC_*` 值照抄到一个
-`providers` 条目即可，之后 `env` 可以被忽略（选中供应商时扩展会设置
-`FOOL_CODE_PROVIDER_MANAGED_BY_HOST`，`env` 里的路由不再生效）。
+`providers` 条目即可。一旦 `providers` 非空，选中的供应商会覆盖 `env` 里的路由。
 
 字段说明：
 
@@ -197,13 +201,12 @@ CLI 的 settings schema 对未知顶层键是透传的，所以 `providers` 键�
 - **换供应商**：端点和凭据是进程级环境变量，必须重启 CLI。扩展会用
   `--resume <当前记录>` 启动新进程，所以对话继续在同一条记录上进行；切换时会顺便
   重建改动文件列表。若此时正有一轮在跑，会先弹确认框。
-- 使用 `providers` 里的显式供应商时，扩展会把
-  `FOOL_CODE_PROVIDER_MANAGED_BY_HOST` 设为 `1`，让 `settings.json` 里的 `env`
-  不再覆盖供应商配置。合成的「默认配置」不设置这个 flag：它本身就来自 `env`，
-  不设置可以继续保留 `env` 里的其它变量（例如 `FOOL_CODE_SUBAGENT_MODEL`）。
-  完全没有路由配置时（全新安装），不会注入任何内容。
-- 「自定义模型…」可以对当前供应商输入任意模型 ID；该输入不会被写回配置文件。
-- 选中的供应商与模型保存在本机（不同步到 Settings Sync），下拉框里不会出现任何密钥。
+- 选择会写入 `~/.fool/settings.json` 的 `provider` / `model`（只动这两个键，其余
+  内容保留）。CLI 在启动时应用选中的供应商，因此聊天面板和终端 `FoolCode` 永远一致。
+  合成的「默认配置」不会写入 `provider`。
+- 「自定义模型…」可以对当前供应商输入任意模型 ID；它会写入 `model`，不会改动
+  `providers` 列表。
+- 下拉框里不会出现任何密钥。
 
 ## Ubuntu / WSL / Remote-SSH
 
@@ -219,9 +222,9 @@ VSIX 是自包含的（内置了 FoolCode CLI），所以远端 Ubuntu 只需要
    Extensions → `…` → **Install from VSIX…** →
    `…/vscode-extension/foolcode-vscode-0.5.0.vsix`。
 
-3. 提供模型凭据，二选一：
-   - `~/.fool/settings.json` 的 `"env"` 块（使用 `ANTHROPIC_*` 原始变量名）。这种情况下
-     不要设置 `FOOL_CODE_PROVIDER_MANAGED_BY_HOST`；或
+3. 提供模型凭据，任选一种：
+   - 在远端的 `~/.fool/settings.json` 里配置 `providers`（推荐，终端和扩展共用）；或
+   - 老式 `"env"` 块（`ANTHROPIC_*` 原始变量名）；或
    - 一个 `.env` 文件，并把 `foolcode.envFile` 指向它。
 
 4. 推荐的远端工作区设置：
@@ -259,8 +262,9 @@ IdeServer (extension host, no dependencies)
   `control_request` 消息。`can_use_tool` 控制请求会变成权限卡片；答复则以
   `control_response` 写回。
 - `set_permission_mode` / `set_model` / `interrupt` 控制请求分别处理顶部栏的权限模式
-  切换器、模型切换器和 Stop 按钮。供应商切换不是控制请求：它重启 CLI，把供应商的
-  `ANTHROPIC_*` 环境变量注入子进程，并带上 `--resume` 续用当前记录。
+  切换器、模型切换器和 Stop 按钮。供应商切换不是控制请求：扩展把 `provider` /
+  `model` 写进 `settings.json`，再重启 CLI（CLI 启动时自己应用供应商），并带上
+  `--resume` 续用当前记录。
 - CLI 的 stderr 会流式输出到 **FoolCode** 输出通道。
 - SSE MCP 服务器在扩展宿主中运行于随机的 `127.0.0.1` 端口。它还会广播
   `selection_changed` 通知并写入 IDE 锁文件，让 CLI 自带的 IDE 客户端能发现它。

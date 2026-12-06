@@ -172,14 +172,50 @@ bun vscode-extension/scripts/package.ts --install  # 打包并安装到本机 VS
 安装已有的 VSIX：VS Code → Extensions → `…` → **Install from VSIX…**，或
 
 ```bash
-code --install-extension vscode-extension/foolcode-vscode-0.4.3.vsix
+code --install-extension vscode-extension/foolcode-vscode-0.5.0.vsix
 ```
 
 ### 模型配置
 
-支持两种存放位置，二选一即可。
+推荐把厂商写在 `~/.fool/settings.json` 的 `providers` 列表里。VS Code 扩展和终端
+`FoolCode` 读取的是**同一份配置、同一套解析逻辑**
+（[src/utils/model/configuredProviders.ts](src/utils/model/configuredProviders.ts)）：
+在扩展聊天顶部切换供应商/模型时，它会更新 `provider` / `model` 两个键，终端里的
+`FoolCode` 下一次启动就是同一套路由。
 
 **1. `~/.fool/settings.json` —— 跨项目共享（推荐）**
+
+```json
+{
+  "provider": "deepseek",
+  "model": "deepseek-v4-pro[1m]",
+  "providers": [
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "baseUrl": "https://api.deepseek.com/anthropic",
+      "authToken": "your-token",
+      "models": [
+        { "id": "deepseek-v4-pro[1m]", "label": "V4 Pro" },
+        { "id": "deepseek-flash", "label": "Flash" }
+      ],
+      "defaultModel": "deepseek-v4-pro[1m]",
+      "smallFastModel": "deepseek-flash"
+    }
+  ]
+}
+```
+
+- `provider`：当前选中的供应商 id，省略时用列表里的第一个。
+- `model`：可选，主循环模型；省略时用该供应商的 `defaultModel`。
+- 供应商字段会被展开成 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`（或
+  `ANTHROPIC_API_KEY`）、`ANTHROPIC_MODEL`、`ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL`、
+  `ANTHROPIC_SMALL_FAST_MODEL`，并在 `settings.env` 之后应用（优先级最高）。
+- `baseUrl` 必须指向 **Anthropic 兼容端点**；`apiKey` 走 `x-api-key`，`authToken` 走
+  `Authorization: Bearer`，二选一。
+- `FOOL_CODE_AUTO_COMPACT_WINDOW` 等非路由变量仍可放在 `env` 里。
+
+**兼容：只有 `env` 的老配置**
 
 ```json
 {
@@ -195,10 +231,10 @@ code --install-extension vscode-extension/foolcode-vscode-0.4.3.vsix
 }
 ```
 
-`env` 块使用 `ANTHROPIC_*` 命名（而非 `FOOL_ANTHROPIC_*`）。
-它在进程环境之后应用，因此优先级高于 `.env`。
-但这只在 `FOOL_CODE_PROVIDER_MANAGED_BY_HOST` **未设置**时有效：当该标志为真值时，
-CLI 会从所有来自 settings 的 `env` 对象中剥离 provider 路由相关键。
+`env` 块使用 `ANTHROPIC_*` 命名，在进程环境之后应用，优先级高于 `.env`。
+当 `providers` 为空时，CLI 仍然只读 `env`（原有行为）；扩展会把它显示为一个
+「默认配置」供应商。**一旦 `providers` 非空，就以选中的供应商为准**，`env` 里的
+`ANTHROPIC_*` 会被供应商覆盖。
 
 `FOOL_CODE_AUTO_COMPACT_WINDOW` 是自动压缩阈值的**上限**，单位为 token：
 CLI 取 `min(模型上下文窗口, FOOL_CODE_AUTO_COMPACT_WINDOW)`。
@@ -236,8 +272,10 @@ CLI 忽略 `~/.fool/settings.json` 中的 provider 路由 `env` 块，
 3. 全局配置 `env`（`~/.fool/.fool.json`，自动管理）
 4. 用户设置 `env`（`~/.fool/settings.json`）
 5. 策略（policy）设置
+6. 选中的供应商（`providers[provider]`，最后应用，覆盖上面的路由键）
 
-（当设置了 `FOOL_CODE_PROVIDER_MANAGED_BY_HOST` 时，会移除第 3/4 步中的 provider 键。）
+（当设置了 `FOOL_CODE_PROVIDER_MANAGED_BY_HOST` 时，会移除第 3/4 步中的 provider 键；
+该标志主要给宿主/检出目录使用，供应商列表不依赖它。）
 
 注意事项：
 

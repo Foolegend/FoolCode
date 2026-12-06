@@ -16,16 +16,11 @@
  *     "providers": [ { "id": "deepseek", "models": [...] } ]
  *   }
  *
- * The `env` block stays the "current default" (it also drives the terminal
- * CLI), and `providers` lists the alternatives the picker can switch to. The
- * CLI ignores the unknown top-level `providers` key (its settings schema is
- * passthrough), so the file stays valid for the CLI.
- *
- * The CLI reads routing from its process environment, so switching to an
- * explicit provider restarts the CLI. The extension sets
- * FOOL_CODE_PROVIDER_MANAGED_BY_HOST for those providers: the CLI then ignores
- * the routing variables coming from the `env` block, which would otherwise
- * override them.
+ * The CLI resolves the active provider itself (see
+ * `src/utils/model/configuredProviders.ts`), so the extension no longer builds
+ * `ANTHROPIC_*` env or passes `--model`: it writes `provider` / `model` into
+ * the same settings file and restarts the CLI. A terminal `FoolCode` run reads the
+ * same keys, which is what keeps the two entry points on one code path.
  *
  * This module has no dependency on `vscode` so it can be tested headlessly.
  */
@@ -232,40 +227,81 @@ function expandRefs(raw, env) {
 }
 
 /**
- * Environment for a CLI process that must talk to `provider`.
+ * Read the selection the CLI and the extension share.
  *
- * The model ids are mapped onto every role the CLI can ask for, otherwise the
- * background "small fast" model would still point at a first-party model id
- * the vendor does not know.
+ * `settings.json` holds `provider` (active provider id) and `model` (model
+ * override). The CLI applies them itself; the extension only reads them to
+ * render the picker and to know what is active.
  */
-function providerEnv(provider, modelId, options = {}) {
-  if (!provider) return {}
-  const model = String(modelId || provider.defaultModel || '').trim()
-  if (!model) return {}
-  const small = provider.smallFastModel || model
+function readSelection(configHome) {
+  const settingsPath = path.join(configHome, 'settings.json')
+  try {
+    const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return {
+        providerId: normalizeProviderId(parsed.provider),
+        modelId: String(parsed.model || '').trim(),
+      }
+    }
+  } catch {
+    // No readable settings file.
+  }
+  return { providerId: '', modelId: '' }
+}
 
-  const env = {
-    ANTHROPIC_MODEL: model,
-    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
-    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: small,
-    ANTHROPIC_SMALL_FAST_MODEL: small,
+/**
+ * Persist the selection for both the extension and a terminal run.
+ *
+ * Only `provider` and `model` are touched; every other key in settings.json
+ * is preserved. The write is atomic so a crash cannot truncate the file.
+ */
+function updateSelection(configHome, selection) {
+  const settingsPath = path.join(configHome, 'settings.json')
+  let settings = {}
+  try {
+    const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      settings = parsed
+    }
+  } catch {
+    // Missing or unreadable: start from an empty object.
   }
-  if (options.managed !== false) {
-    // The CLI applies `~/.fool/settings.json` on top of the spawn env. This
-    // flag tells it to keep the routing variables the host provided. It is
-    // skipped for a provider synthesized from `env` itself: there the file is
-    // the same source, and the flag would also drop unrelated settings such
-    // as FOOL_CODE_SUBAGENT_MODEL.
-    env.FOOL_CODE_PROVIDER_MANAGED_BY_HOST = '1'
+
+  const providerId = normalizeProviderId(selection && selection.providerId)
+  const modelId = String((selection && selection.modelId) || '').trim()
+
+  // Skip the write when nothing changed: every write makes the running CLI
+  // reload its settings.
+  const currentProvider = normalizeProviderId(settings.provider)
+  const currentModel = String(settings.model || '').trim()
+  if (
+    currentProvider === providerId &&
+    currentModel === modelId &&
+    ('provider' in settings) === Boolean(providerId) &&
+    ('model' in settings) === Boolean(modelId) &&
+    fs.existsSync(settingsPath)
+  ) {
+    return { providerId, modelId }
   }
-  if (provider.baseUrl) env.ANTHROPIC_BASE_URL = provider.baseUrl
-  if (provider.apiKey) env.ANTHROPIC_API_KEY = provider.apiKey
-  if (provider.authToken) env.ANTHROPIC_AUTH_TOKEN = provider.authToken
-  for (const [key, value] of Object.entries(provider.env || {})) {
-    env[key] = value
+
+  if (providerId) settings.provider = providerId
+  else delete settings.provider
+  if (modelId) settings.model = modelId
+  else delete settings.model
+
+  fs.mkdirSync(configHome, { recursive: true })
+  const tempPath = `${settingsPath}.tmp`
+  fs.writeFileSync(tempPath, JSON.stringify(settings, null, 2) + '\n', {
+    encoding: 'utf8',
+    mode: 0o600,
+  })
+  fs.renameSync(tempPath, settingsPath)
+  try {
+    fs.chmodSync(settingsPath, 0o600)
+  } catch {
+    // Best effort on filesystems without POSIX permissions.
   }
-  return env
+  return { providerId, modelId }
 }
 
 /**
@@ -348,7 +384,8 @@ function providerFromEnv(routing, options = {}) {
     defaultModel: routing.model || ids[0],
     smallFastModel: routing.haikuModel || routing.smallFastModel || '',
     env: {},
-    // The CLI keeps applying the settings file for this one (see providerEnv).
+    // Display-only: the CLI resolves this routing from the environment, so
+    // the extension never writes it to settings.json.
     implicit: true,
   }
 }
@@ -375,7 +412,8 @@ module.exports = {
   normalizeModels,
   expandEnvRefs,
   loadProviders,
-  providerEnv,
+  readSelection,
+  updateSelection,
   resolveCurrentRouting,
   providerFromEnv,
   isFirstPartyBaseUrl,

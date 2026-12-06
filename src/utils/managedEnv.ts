@@ -7,6 +7,7 @@ import {
   SAFE_ENV_VARS,
 } from './managedEnvConstants.js'
 import { clearMTLSCache } from './mtls.js'
+import { applyConfiguredProviderEnvironment } from './model/configuredProviders.js'
 import { clearProxyCache, configureGlobalAgents } from './proxy.js'
 import { isSettingSourceEnabled } from './settings/constants.js'
 import {
@@ -187,7 +188,13 @@ export function applySafeConfigEnvironmentVariables(): void {
 export function applyConfigEnvironmentVariables(): void {
   Object.assign(process.env, filterSettingsEnv(getGlobalConfig().env))
 
-  Object.assign(process.env, filterSettingsEnv(getSettings_DEPRECATED()?.env))
+  const settings = getSettings_DEPRECATED()
+  Object.assign(process.env, filterSettingsEnv(settings?.env))
+
+  // A provider selected in the extension (or written by hand) owns the routing
+  // for both the chat panel and a plain terminal run. It is applied last so it
+  // wins over `env`, and it is a no-op when no provider is configured.
+  applyConfiguredProviderEnvironment(settings)
 
   // Clear caches so agents are rebuilt with the new env vars
   clearCACertsCache()
