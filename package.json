@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Local reconstruction harness for running the Fool Code source snapshot",
   "scripts": {
-    "start": "bun run --preload ./compat/preload.ts ./src/entrypoints/cli.tsx",
-    "dev": "bun run --preload ./compat/preload.ts ./src/entrypoints/cli.tsx",
+    "start": "bun run --preload ./compat/preload.ts ./src/entrypoints/cli.tsx --print",
+    "dev": "bun run --preload ./compat/preload.ts ./src/entrypoints/cli.tsx --print",
     "version": "bun --version"
   },
   "dependencies": {

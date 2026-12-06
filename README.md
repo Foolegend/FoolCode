@@ -1,10 +1,11 @@
 # FoolCode
 
-> 终端里的 AI 编程助手 —— 可本地运行的 CLI 应用。
+> VS Code 里的 AI 编程助手 —— 扩展驱动一个可本地运行的无头 CLI。
 
-FoolCode 是一套完整的终端 AI 编码助手：基于 **Bun + TypeScript + React/Ink** 构建，
-提供流式对话、工具调用（文件读写、命令执行、代码检索）、斜杠命令、MCP 集成、
-LSP 诊断接入与多 Agent 协作，并附带一个 VS Code 扩展。
+FoolCode 基于 **Bun + TypeScript** 构建，提供流式对话、工具调用（文件读写、命令执行、
+代码检索）、斜杠命令、MCP 集成、LSP 诊断接入与多 Agent 协作。CLI 只以无头模式
+（`--print` + stream-json SDK 协议）运行，由 `vscode-extension/` 里的 VS Code 扩展
+作为唯一使用方；交互式 TUI 与终端子命令已从代码库中移除。
 
 本仓库包含全部应用源码 `src/`、运行时兼容层 `compat/`、构建与开发脚本 `scripts/`，
 以及 VS Code 扩展 `vscode-extension/`。所有依赖已在 `package.json` 中声明，
@@ -48,11 +49,10 @@ LSP 诊断接入与多 Agent 协作，并附带一个 VS Code 扩展。
 | 检查项                | 结果                                         |
 | --------------------- | -------------------------------------------- |
 | `--version`           | `1.0 (Fool Code)`                            |
-| `--help`              | 完整的选项与子命令列表                        |
-| `mcp list`            | 可用                                          |
+| `--help`              | 完整的选项列表                                |
 | `-p` 流式查询          | 可用（对接本地 Messages API mock）            |
 | 工具循环（tool loop）   | Bash `tool_use` 可执行并返回结果              |
-| 交互式 REPL            | 尚未在真实 TTY 上验证                        |
+| 交互式 REPL            | 已移除（CLI 只保留无头模式）                  |
 
 端到端检查使用 [scripts/mock-anthropic.ts](scripts/mock-anthropic.ts)，
 因此不会调用外部 API。
@@ -66,17 +66,20 @@ bun install
 
 bun run start -- --version      # 快速路径
 bun run start -- --help
-bun run start -- -p "你好"       # 非交互
-bun run start                   # 交互式 REPL
+bun run start -- "你好"          # 无头模式（脚本已带 --print）
 ```
+
+CLI 只保留无头（`--print` / SDK stream-json）模式：交互式 TUI、终端子命令
+（`mcp` / `auth` / `plugin` / `doctor` / `update` 等）以及远程控制、守护进程等
+入口已删除，VS Code 扩展是唯一的使用方。
 
 ### `FoolCode` 命令
 
 装好 PATH 后直接输入 `FoolCode` 就能启动：
 
 ```powershell
-FoolCode                     # 用默认模式启动
-FoolCode --mode plan         # 本次以只读规划模式启动
+FoolCode "帮我看看这个 bug"   # 默认 print 模式（需要提示词）
+FoolCode --mode plan "…"     # 本次以只读规划模式启动
 FoolCode --modes             # 列出所有启动模式
 FoolCode --show-config       # 查看模型配置（settings.json / .env，token 脱敏）
 FoolCode -p "你好"           # 转发参数给 CLI
@@ -86,12 +89,11 @@ FoolCode -p "你好"           # 转发参数给 CLI
 
 | 模式 | 说明 | 附加参数 |
 | --- | --- | --- |
-| `interactive`（默认） | 交互式会话 | — |
-| `plan` | 只读规划，不修改文件 | `--permission-mode plan` |
-| `acceptEdits` | 自动接受文件编辑 | `--permission-mode acceptEdits` |
-| `bypass` | 跳过所有权限检查（危险，仅限可信/隔离环境） | `--permission-mode bypassPermissions` |
-| `bare` | 最小化启动，跳过 hooks/LSP/插件同步 | `--bare` |
-| `print` | 非交互单次查询 | `--print` |
+| `print`（默认） | 无头单次查询 | `--print` |
+| `plan` | 只读规划，不修改文件 | `--print --permission-mode plan` |
+| `acceptEdits` | 自动接受文件编辑 | `--print --permission-mode acceptEdits` |
+| `bypass` | 跳过所有权限检查（危险，仅限可信/隔离环境） | `--print --permission-mode bypassPermissions` |
+| `bare` | 最小化启动，跳过 hooks/LSP/插件同步 | `--print --bare` |
 
 设置默认模式，优先级从高到低：
 
@@ -300,15 +302,15 @@ tsconfig.json        路径别名与 JSX 配置
 
 ```text
 src/
-├── main.tsx           CLI 解析器与 React/Ink 渲染器引导
+├── main.tsx           CLI 参数解析与无头（--print）启动流程
 ├── commands.ts        斜杠命令注册表
 ├── tools.ts           Agent 工具注册表
 ├── QueryEngine.ts     LLM 查询引擎（流式、工具、重试）
-├── commands/          斜杠命令实现（约 110 个）
-├── tools/             Agent 工具实现（约 60 个）
-├── components/        Ink UI 组件（约 150 个）
+├── commands/          斜杠命令实现（仅保留无头模式可用的）
+├── tools/             Agent 工具实现
+├── components/        残留的 Ink UI 组件（工具/命令渲染器引用）
 ├── services/          API、MCP、OAuth、LSP、分析、压缩
-├── bridge/            IDE 与远程控制桥接
+├── bridge/            IDE 与远程控制桥接（部分残留）
 ├── coordinator/       多 Agent 协作
 ├── plugins/           插件系统
 ├── skills/            技能系统
@@ -363,7 +365,9 @@ src/
 
 ## 已知限制
 
-- 交互式 Ink UI 尚未在真实终端上运行验证过。
+- 交互式 TUI 已从代码库移除；直接运行 CLI 而不带 `--print` 会报错退出。
+- 仍打包进 bundle 的少量 Ink/组件代码来自工具与命令的 `UI.tsx` 渲染器，
+  在无头模式下不会被调用。
 - 快照中缺失的模块是通用的 Proxy 占位符。关闭的特性开关通常会让执行流程避开这些分支；
   但开启某个依赖这些模块的开关，则需要真正的实现。
 - 随包提供的技能文档只是占位文本。

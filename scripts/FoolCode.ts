@@ -12,7 +12,7 @@
  *   2. 环境变量 FOOLCODE_MODE
  *   3. <repo>/scripts/foolcode.config.json 的 "mode"
  *   4. ~/.fool/foolcode.config.json 的 "mode"
- *   5. 内置默认 interactive
+ *   5. 内置默认 print（CLI 只保留无头模式）
  *
  * 启动时把工作目录切到仓库根目录。模型配置可以放在仓库根目录的 .env
  * （FOOL_ANTHROPIC_*，Bun 只从当前工作目录加载），也可以放在
@@ -34,25 +34,24 @@ type Mode = {
 }
 
 const MODES: Record<string, Mode> = {
-  interactive: { description: '交互式会话（默认）', args: [] },
   plan: {
     description: '只读规划模式，不修改文件',
-    args: ['--permission-mode', 'plan'],
+    args: ['--print', '--permission-mode', 'plan'],
   },
   acceptEdits: {
     description: '自动接受文件编辑',
-    args: ['--permission-mode', 'acceptEdits'],
+    args: ['--print', '--permission-mode', 'acceptEdits'],
   },
   bypass: {
     description: '跳过所有权限检查（危险，仅在可信沙箱/隔离环境使用）',
-    args: ['--permission-mode', 'bypassPermissions'],
+    args: ['--print', '--permission-mode', 'bypassPermissions'],
   },
   bare: {
     description: '最小化启动，跳过 hooks/LSP/插件同步',
-    args: ['--bare'],
+    args: ['--print', '--bare'],
   },
   print: {
-    description: '非交互单次查询（配合提示词使用）',
+    description: '非交互单次查询（默认，配合提示词使用）',
     args: ['--print'],
   },
 }
@@ -240,7 +239,7 @@ function resolveMode(requested: string | undefined): { mode: string; source: str
     if (fromFile) return { mode: fromFile, source: `配置 ${cfgPath}` }
   }
 
-  return { mode: 'interactive', source: '内置默认' }
+  return { mode: 'print', source: '内置默认' }
 }
 
 // --- 解析启动器参数 ----------------------------------------------------------
