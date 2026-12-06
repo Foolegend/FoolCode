@@ -1,0 +1,7 @@
+.vscode/**
+test/**
+scripts/**
+src/bundle-entry.ts
+tsconfig.json
+*.vsix
+*.map

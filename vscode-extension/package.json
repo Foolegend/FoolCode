@@ -1,0 +1,212 @@
+{
+  "name": "foolcode-vscode",
+  "displayName": "FoolCode",
+  "description": "Chat with FoolCode inside VS Code, with a live view of every agent step and tool call.",
+  "version": "0.4.3",
+  "publisher": "foolcode-local",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Chat",
+    "Other"
+  ],
+  "keywords": [
+    "foolcode",
+    "agent",
+    "chat",
+    "claude code"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onView:foolcode.chatView",
+    "onCommand:foolcode.openChat",
+    "onCommand:foolcode.openChatTab",
+    "onCommand:foolcode.newSession",
+    "onCommand:foolcode.resumeSession",
+    "onCommand:foolcode.deleteSession",
+    "onCommand:foolcode.stop",
+    "onCommand:foolcode.diff.accept",
+    "onCommand:foolcode.diff.reject"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "foolcode-secondary",
+          "title": "FoolCode",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "foolcode-secondary": [
+        {
+          "type": "webview",
+          "id": "foolcode.chatView",
+          "name": "Chat",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "foolcode.openChat",
+        "title": "Open Chat",
+        "category": "FoolCode"
+      },
+      {
+        "command": "foolcode.openChatTab",
+        "title": "Open Chat in Editor Tab",
+        "category": "FoolCode"
+      },
+      {
+        "command": "foolcode.newSession",
+        "title": "New Session",
+        "category": "FoolCode"
+      },
+      {
+        "command": "foolcode.resumeSession",
+        "title": "Resume Session",
+        "category": "FoolCode"
+      },
+      {
+        "command": "foolcode.deleteSession",
+        "title": "Delete Saved Sessions",
+        "category": "FoolCode",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "foolcode.stop",
+        "title": "Stop Current Turn",
+        "category": "FoolCode"
+      },
+      {
+        "command": "foolcode.diff.accept",
+        "title": "Accept Diff",
+        "category": "FoolCode",
+        "icon": "$(check)"
+      },
+      {
+        "command": "foolcode.diff.reject",
+        "title": "Reject Diff",
+        "category": "FoolCode",
+        "icon": "$(close)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "foolcode.diff.accept",
+          "when": "resourceScheme == foolcode-diff",
+          "group": "navigation@100"
+        },
+        {
+          "command": "foolcode.diff.reject",
+          "when": "resourceScheme == foolcode-diff",
+          "group": "navigation@101"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "FoolCode",
+      "properties": {
+        "foolcode.repoPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the FoolCode checkout (the folder containing `compat/preload.ts` and `src/entrypoints/cli.tsx`). Leave empty to auto-detect from the workspace."
+        },
+        "foolcode.workingDirectory": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Directory the agent should work in. Defaults to the first workspace folder."
+        },
+        "foolcode.bunPath": {
+          "type": "string",
+          "default": "bun",
+          "markdownDescription": "Bun executable used to launch the FoolCode CLI."
+        },
+        "foolcode.permissionMode": {
+          "type": "string",
+          "enum": [
+            "default",
+            "acceptEdits",
+            "plan",
+            "bypassPermissions"
+          ],
+          "enumDescriptions": [
+            "Ask before tools that need approval (recommended).",
+            "Automatically accept file edits; other tools still ask.",
+            "Read-only planning mode; no edits or commands.",
+            "Skip all permission checks. Dangerous; use only in isolated environments."
+          ],
+          "default": "default",
+          "markdownDescription": "Permission mode passed to the FoolCode CLI. Can also be changed from the chat header."
+        },
+        "foolcode.envFile": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Environment file with model credentials. Defaults to `<repoPath>/.env`."
+        },
+        "foolcode.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra arguments appended to the FoolCode CLI command."
+        },
+        "foolcode.cliSource": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "bundled",
+            "checkout"
+          ],
+          "enumDescriptions": [
+            "Use a local checkout when one is detected, otherwise the CLI bundled in the extension.",
+            "Always run the self-contained CLI bundled in the extension (no checkout needed).",
+            "Require a local checkout (foolcode.repoPath or a detected FoolCode workspace)."
+          ],
+          "default": "auto",
+          "markdownDescription": "Which FoolCode CLI to run. The VSIX ships a self-contained `bundled/foolcode.js`, so no source checkout or `node_modules` is required. Bun is still the runtime."
+        },
+        "foolcode.preferredLocation": {
+          "type": "string",
+          "enum": [
+            "secondarySidebar",
+            "tab"
+          ],
+          "enumDescriptions": [
+            "Open the chat in the secondary (right) sidebar.",
+            "Open the chat as an editor tab beside the active editor."
+          ],
+          "default": "secondarySidebar",
+          "markdownDescription": "Where `FoolCode: Open Chat` and new sessions appear. The chat panel can also be opened in an editor tab at any time."
+        },
+        "foolcode.includeSelection": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When sending a message, include the active editor's current selection as context."
+        },
+        "foolcode.showEditDiff": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Open a VS Code diff tab preview when the agent proposes an `Edit` or `Write`."
+        },
+        "foolcode.registerAsIde": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Register this extension as an IDE for FoolCode by writing `~/.fool/ide/<port>.lock`. Disable if you also use the official Claude Code extension and want FoolCode to auto-select only one IDE. Requires reloading the window."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "bundle": "bash scripts/build-bundle.sh",
+    "package": "bun scripts/package.ts",
+    "package:install": "bun scripts/package.ts --install"
+  }
+}

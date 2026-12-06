@@ -1,0 +1,122 @@
+'use strict'
+
+const crypto = require('node:crypto')
+const vscode = require('vscode')
+
+function getChatHtml(webview, extensionUri) {
+  const nonce = crypto.randomBytes(16).toString('base64')
+  const scriptUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'media', 'chat.js'),
+  )
+  const markedUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'media', 'vendor', 'marked.umd.js'),
+  )
+  const styleUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'media', 'chat.css'),
+  )
+  const csp = [
+    "default-src 'none'",
+    `img-src ${webview.cspSource} data: https:`,
+    `style-src ${webview.cspSource} 'unsafe-inline'`,
+    `font-src ${webview.cspSource}`,
+    `script-src 'nonce-${nonce}'`,
+  ].join('; ')
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="${csp}" />
+  <link rel="stylesheet" href="${styleUri}" />
+  <title>FoolCode</title>
+</head>
+<body>
+  <div id="app">
+    <header id="header">
+      <div class="header-main">
+        <span class="brand">Chat</span>
+        <span id="status-dot" class="dot idle" title="Idle"></span>
+        <span id="status-text" class="status-text">Idle</span>
+      </div>
+      <div class="header-meta">
+        <select id="permission-mode" title="FoolCode agent mode">
+          <option value="default">FoolCode</option>
+          <option value="acceptEdits">FoolCode · Accept edits</option>
+          <option value="plan">FoolCode · Plan</option>
+          <option value="bypassPermissions">FoolCode · Bypass</option>
+        </select>
+        <span id="model-badge" class="badge" hidden></span>
+        <span id="session-badge" class="badge muted" hidden></span>
+        <span id="cwd-badge" class="badge muted" hidden></span>
+      </div>
+      <div class="header-actions">
+        <button id="history" class="icon-button" title="Resume a previous session">⟲</button>
+        <button id="delete-session" class="icon-button" title="Delete saved sessions">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 5h10"></path>
+            <path d="M6 5V3.5h4V5"></path>
+            <path d="M5 5l.5 8h5l.5-8"></path>
+          </svg>
+        </button>
+        <button id="open-tab" class="icon-button" title="Open in editor tab">⧉</button>
+        <button id="new-session" class="icon-button" title="New session">＋</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner" hidden>
+      <span id="banner-text"></span>
+      <span class="banner-actions">
+        <button id="banner-select" class="link-button">Select repository</button>
+        <button id="banner-settings" class="link-button">Settings</button>
+      </span>
+    </div>
+
+    <main id="messages" tabindex="0">
+      <div id="welcome" class="welcome">
+        <div class="welcome-title">FoolCode</div>
+        <div class="welcome-sub">Chat with the agent. Every tool call and permission prompt appears inline.</div>
+        <div class="welcome-hints">
+          <code>Enter</code> send · <code>Shift+Enter</code> newline · <code>Stop</code> interrupts the current turn
+        </div>
+      </div>
+    </main>
+
+    <div id="permissions"></div>
+
+    <footer id="composer">
+      <div id="slash-menu" class="slash-menu" hidden></div>
+      <div id="changes" class="changes" hidden>
+        <div class="changes-head">
+          <button id="changes-toggle" class="changes-toggle" type="button" title="Files changed in this conversation (line counts estimated from edit inputs)">
+            <span id="changes-caret" class="changes-caret">▸</span>
+            <span id="changes-summary" class="changes-summary"></span>
+          </button>
+          <div class="changes-actions">
+            <button id="changes-accept-all" class="changes-action changes-accept" type="button" title="Accept all changes">Accept all</button>
+            <button id="changes-reject-all" class="changes-action changes-reject" type="button" title="Reject all changes">Reject all</button>
+          </div>
+        </div>
+        <div id="changes-list" class="changes-list" hidden></div>
+      </div>
+      <div id="attachments" class="attachments" hidden></div>
+      <textarea
+        id="input"
+        rows="1"
+        placeholder="Ask FoolCode to inspect, change, or run something…"
+        spellcheck="false"
+      ></textarea>
+      <div class="composer-actions">
+        <button id="stop" class="stop-button" hidden>Stop</button>
+        <button id="send" class="send-button" disabled>Send</button>
+      </div>
+      <div id="composer-hint" class="composer-hint"></div>
+    </footer>
+  </div>
+  <script nonce="${nonce}" src="${markedUri}"></script>
+  <script nonce="${nonce}" src="${scriptUri}"></script>
+</body>
+</html>`
+}
+
+module.exports = { getChatHtml }
