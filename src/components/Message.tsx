@@ -1,5 +1,5 @@
 import { c as _c } from "react/compiler-runtime";
-import { feature } from 'cc-feature';
+
 import type { BetaContentBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs';
 import type { ImageBlockParam, TextBlockParam, ThinkingBlockParam, ToolResultBlockParam, ToolUseBlockParam } from '@anthropic-ai/sdk/resources/index.mjs';
 import * as React from 'react';
@@ -7,7 +7,7 @@ import type { Command } from '../commands.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import { Box } from '../ink.js';
 import type { Tools } from '../Tool.js';
-import { type ConnectorTextBlock, isConnectorTextBlock } from '../types/connectorText.js';
+import { type ConnectorTextBlock } from '../types/connectorText.js';
 import type { AssistantMessage, AttachmentMessage as AttachmentMessageType, CollapsedReadSearchGroup as CollapsedReadSearchGroupType, GroupedToolUseMessage as GroupedToolUseMessageType, NormalizedUserMessage, ProgressMessage, SystemMessage } from '../types/message.js';
 import { type AdvisorBlock, isAdvisorBlock } from '../utils/advisor.js';
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js';
@@ -246,38 +246,7 @@ function MessageImpl(t0) {
         if (message.subtype === "microcompact_boundary") {
           return null;
         }
-        if (feature("HISTORY_SNIP")) {
-          const {
-            isSnipBoundaryMessage
-          } = require("../services/compact/snipProjection.js") as typeof import('../services/compact/snipProjection.js');
-          const {
-            isSnipMarkerMessage
-          } = require("../services/compact/snipCompact.js") as typeof import('../services/compact/snipCompact.js');
-          if (isSnipBoundaryMessage(message)) {
-            let t2;
-            if ($[65] === Symbol.for("react.memo_cache_sentinel")) {
-              t2 = require("./messages/SnipBoundaryMessage.js");
-              $[65] = t2;
-            } else {
-              t2 = $[65];
-            }
-            const {
-              SnipBoundaryMessage
-            } = t2 as typeof import('./messages/SnipBoundaryMessage.js');
-            let t3;
-            if ($[66] !== message) {
-              t3 = <SnipBoundaryMessage message={message} />;
-              $[66] = message;
-              $[67] = t3;
-            } else {
-              t3 = $[67];
-            }
-            return t3;
-          }
-          if (isSnipMarkerMessage(message)) {
-            return null;
-          }
-        }
+        
         if (message.subtype === "local_command") {
           let t2;
           if ($[68] !== message.content) {
@@ -451,35 +420,7 @@ function AssistantMessageBlock(t0) {
     lastThinkingBlockId,
     advisorModel
   } = t0;
-  if (feature("CONNECTOR_TEXT")) {
-    if (isConnectorTextBlock(param)) {
-      let t1;
-      if ($[0] !== param.connector_text) {
-        t1 = {
-          type: "text",
-          text: param.connector_text
-        };
-        $[0] = param.connector_text;
-        $[1] = t1;
-      } else {
-        t1 = $[1];
-      }
-      let t2;
-      if ($[2] !== addMargin || $[3] !== onOpenRateLimitOptions || $[4] !== shouldShowDot || $[5] !== t1 || $[6] !== verbose || $[7] !== width) {
-        t2 = <AssistantTextMessage param={t1} addMargin={addMargin} shouldShowDot={shouldShowDot} verbose={verbose} width={width} onOpenRateLimitOptions={onOpenRateLimitOptions} />;
-        $[2] = addMargin;
-        $[3] = onOpenRateLimitOptions;
-        $[4] = shouldShowDot;
-        $[5] = t1;
-        $[6] = verbose;
-        $[7] = width;
-        $[8] = t2;
-      } else {
-        t2 = $[8];
-      }
-      return t2;
-    }
-  }
+  
   switch (param.type) {
     case "tool_use":
       {

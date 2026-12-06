@@ -1,4 +1,4 @@
-import { feature } from 'cc-feature'
+
 import { statSync } from 'fs'
 import { lstat, readdir, readFile, realpath, stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
@@ -32,7 +32,7 @@ export const FOOL_CONFIG_DIRECTORIES = [
   'output-styles',
   'skills',
   'workflows',
-  ...(feature('TEMPLATES') ? (['templates'] as const) : []),
+  ...([]),
 ] as const
 
 export type ClaudeConfigDirectory = (typeof FOOL_CONFIG_DIRECTORIES)[number]

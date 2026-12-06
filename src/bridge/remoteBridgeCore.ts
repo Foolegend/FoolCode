@@ -28,7 +28,7 @@
  * REPL-only — daemon/print stay on env-based.
  */
 
-import { feature } from 'cc-feature'
+
 import axios from 'axios'
 import {
   createV2ReplTransport,
@@ -729,9 +729,7 @@ export async function initEnvLessBridgeCore(
     logForDebugging(`[remote-bridge] Torn down (archive=${status})`)
     logForDiagnosticsNoPII('info', 'bridge_repl_v2_teardown')
     logEvent(
-      feature('CCR_MIRROR') && outboundOnly
-        ? 'tengu_ccr_mirror_teardown'
-        : 'tengu_bridge_repl_teardown',
+      'tengu_bridge_repl_teardown',
       {
         v2: true,
         archive_status:
@@ -745,12 +743,7 @@ export async function initEnvLessBridgeCore(
   }
   const unregister = registerCleanup(teardown)
 
-  if (feature('CCR_MIRROR') && outboundOnly) {
-    logEvent('tengu_ccr_mirror_started', {
-      v2: true,
-      expires_in_s: credentials.expires_in,
-    })
-  } else {
+  {
     logEvent('tengu_bridge_repl_started', {
       has_initial_messages: !!(initialMessages && initialMessages.length > 0),
       v2: true,

@@ -21,9 +21,6 @@
       "src/*": [
         "./src/*"
       ],
-      "cc-feature": [
-        "./compat/feature.ts"
-      ],
       "@anthropic-ai/claude-agent-sdk": [
         "./src/types/permissions.ts"
       ],

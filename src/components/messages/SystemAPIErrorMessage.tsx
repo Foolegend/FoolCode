@@ -1,5 +1,5 @@
 import { c as _c } from "react/compiler-runtime";
-import * as React from 'react';
+
 import { useState } from 'react';
 import { Box, Text } from 'src/ink.js';
 import { formatAPIError } from 'src/services/api/errorUtils.js';
@@ -24,7 +24,7 @@ export function SystemAPIErrorMessage(t0) {
     retryInMs,
     maxRetries
   } = t1;
-  const hidden = true && retryAttempt < 4;
+  const hidden = retryAttempt < 4;
   const [countdownMs, setCountdownMs] = useState(0);
   const done = countdownMs >= retryInMs;
   let t2;

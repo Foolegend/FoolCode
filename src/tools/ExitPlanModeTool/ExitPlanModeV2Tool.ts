@@ -1,13 +1,7 @@
-import { feature } from 'cc-feature'
+
 import { writeFile } from 'fs/promises'
 import { z } from 'zod/v4'
-import {
-  getAllowedChannels,
-  hasExitedPlanModeInSession,
-  setHasExitedPlanMode,
-  setNeedsAutoModeExitAttachment,
-  setNeedsPlanModeExitAttachment,
-} from '../../bootstrap/state.js'
+import { getAllowedChannels, hasExitedPlanModeInSession, setHasExitedPlanMode, setNeedsPlanModeExitAttachment } from '../../bootstrap/state.js';
 import { logEvent } from '../../services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/metadata.js'
 import {
@@ -18,7 +12,7 @@ import {
 } from '../../Tool.js'
 import { formatAgentId, generateRequestId } from '../../utils/agentId.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
-import { logForDebugging } from '../../utils/debug.js'
+
 import {
   findInProcessTeammateTaskId,
   setAwaitingPlanApproval,
@@ -44,12 +38,8 @@ import { EXIT_PLAN_MODE_V2_TOOL_NAME } from './constants.js'
 import { EXIT_PLAN_MODE_V2_TOOL_PROMPT } from './prompt.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
-  ? (require('../../utils/permissions/autoModeState.js') as typeof import('../../utils/permissions/autoModeState.js'))
-  : null
-const permissionSetupModule = feature('TRANSCRIPT_CLASSIFIER')
-  ? (require('../../utils/permissions/permissionSetup.js') as typeof import('../../utils/permissions/permissionSetup.js'))
-  : null
+const autoModeStateModule = null
+const permissionSetupModule = null
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 /**
@@ -164,7 +154,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     // watching the TUI. The plan-approval dialog would hang. Paired with the
     // same gate on EnterPlanMode so plan mode isn't a trap.
     if (
-      (feature('KAIROS') || feature('KAIROS_CHANNELS')) &&
+      (false) &&
       getAllowedChannels().length > 0
     ) {
       return false
@@ -317,25 +307,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     // 'default' instead. Without this, ExitPlanMode would bypass the circuit
     // breaker by calling setAutoModeActive(true) directly.
     let gateFallbackNotification: string | null = null
-    if (feature('TRANSCRIPT_CLASSIFIER')) {
-      const prePlanRaw = appState.toolPermissionContext.prePlanMode ?? 'default'
-      if (
-        prePlanRaw === 'auto' &&
-        !(permissionSetupModule?.isAutoModeGateEnabled() ?? false)
-      ) {
-        const reason =
-          permissionSetupModule?.getAutoModeUnavailableReason() ??
-          'circuit-breaker'
-        gateFallbackNotification =
-          permissionSetupModule?.getAutoModeUnavailableNotification(reason) ??
-          'auto mode unavailable'
-        logForDebugging(
-          `[auto-mode gate @ ExitPlanModeV2Tool] prePlanMode=${prePlanRaw} ` +
-            `but gate is off (reason=${reason}) — falling back to default on plan exit`,
-          { level: 'warn' },
-        )
-      }
-    }
+    
     if (gateFallbackNotification) {
       context.addNotification?.({
         key: 'auto-mode-gate-plan-exit-fallback',
@@ -351,24 +323,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
       setHasExitedPlanMode(true)
       setNeedsPlanModeExitAttachment(true)
       let restoreMode = prev.toolPermissionContext.prePlanMode ?? 'default'
-      if (feature('TRANSCRIPT_CLASSIFIER')) {
-        if (
-          restoreMode === 'auto' &&
-          !(permissionSetupModule?.isAutoModeGateEnabled() ?? false)
-        ) {
-          restoreMode = 'default'
-        }
-        const finalRestoringAuto = restoreMode === 'auto'
-        // Capture pre-restore state — isAutoModeActive() is the authoritative
-        // signal (prePlanMode/strippedDangerousRules are stale after
-        // transitionPlanAutoMode deactivates mid-plan).
-        const autoWasUsedDuringPlan =
-          autoModeStateModule?.isAutoModeActive() ?? false
-        autoModeStateModule?.setAutoModeActive(finalRestoringAuto)
-        if (autoWasUsedDuringPlan && !finalRestoringAuto) {
-          setNeedsAutoModeExitAttachment(true)
-        }
-      }
+      
       // If restoring to a non-auto mode and permissions were stripped (either
       // from entering plan from auto, or from shouldPlanUseAutoMode),
       // restore them. If restoring to auto, keep them stripped.

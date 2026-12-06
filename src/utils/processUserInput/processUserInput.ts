@@ -1,4 +1,4 @@
-import { feature } from 'cc-feature'
+
 import type {
   Base64ImageSource,
   ContentBlockParam,
@@ -428,13 +428,7 @@ async function processUserInputBase(
   // path below (no await between setUserInputOnProcessing and setAppState —
   // React batches both into one render, no flash).
   if (
-    feature('ULTRAPLAN') &&
-    mode === 'prompt' &&
-    !context.options.isNonInteractiveSession &&
-    inputString !== null &&
-    !effectiveSkipSlash &&
-    !inputString.startsWith('/') &&
-    !context.getAppState().ultraplanSessionUrl &&
+    false &&
     !context.getAppState().ultraplanLaunching &&
     hasUltraplanKeyword(preExpansionInput ?? inputString)
   ) {

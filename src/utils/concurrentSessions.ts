@@ -1,4 +1,4 @@
-import { feature } from 'cc-feature'
+
 import { chmod, mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import {
@@ -29,10 +29,7 @@ function getSessionsDir(): string {
  * Gated so the env-var string is DCE'd from external builds.
  */
 function envSessionKind(): SessionKind | undefined {
-  if (feature('BG_SESSIONS')) {
-    const k = process.env.FOOL_CODE_SESSION_KIND
-    if (k === 'bg' || k === 'daemon' || k === 'daemon-worker') return k
-  }
+  
   return undefined
 }
 
@@ -83,16 +80,8 @@ export async function registerSession(): Promise<boolean> {
         startedAt: Date.now(),
         kind,
         entrypoint: process.env.FOOL_CODE_ENTRYPOINT,
-        ...(feature('UDS_INBOX')
-          ? { messagingSocketPath: process.env.FOOL_CODE_MESSAGING_SOCKET }
-          : {}),
-        ...(feature('BG_SESSIONS')
-          ? {
-              name: process.env.FOOL_CODE_SESSION_NAME,
-              logPath: process.env.FOOL_CODE_SESSION_LOG,
-              agent: process.env.FOOL_CODE_AGENT,
-            }
-          : {}),
+        ...({}),
+        ...({}),
       }),
     )
     // --resume / /resume mutates getSessionId() via switchSession. Without
@@ -156,7 +145,7 @@ export async function updateSessionActivity(patch: {
   status?: SessionStatus
   waitingFor?: string
 }): Promise<void> {
-  if (!feature('BG_SESSIONS')) return
+  return
   await updatePidFile({ ...patch, updatedAt: Date.now() })
 }
 

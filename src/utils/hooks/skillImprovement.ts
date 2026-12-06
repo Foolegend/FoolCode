@@ -1,6 +1,6 @@
-import { feature } from 'cc-feature'
+
 import { getInvokedSkillsForAgent } from '../../bootstrap/state.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
@@ -26,7 +26,7 @@ import {
   type ApiQueryHookConfig,
   createApiQueryHook,
 } from './apiQueryHookHelper.js'
-import { registerPostSamplingHook } from './postSamplingHooks.js'
+
 
 const TURN_BATCH_SIZE = 5
 
@@ -173,12 +173,7 @@ Output <updates>[]</updates> if no updates are needed.`,
 }
 
 export function initSkillImprovement(): void {
-  if (
-    feature('SKILL_IMPROVEMENT') &&
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_copper_panda', false)
-  ) {
-    registerPostSamplingHook(createSkillImprovementHook())
-  }
+  
 }
 
 /**

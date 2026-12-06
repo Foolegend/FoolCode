@@ -1,7 +1,7 @@
-import { feature } from 'cc-feature'
+
 import { z } from 'zod/v4'
 import { getSessionId } from '../../bootstrap/state.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { isTodoV2Enabled } from '../../utils/tasks.js'
@@ -74,16 +74,7 @@ export const TodoWriteTool = buildTool({
     // to the tool result. Fires at the exact loop-exit moment where skips
     // happen ("when the last task closed, the loop exited").
     let verificationNudgeNeeded = false
-    if (
-      feature('VERIFICATION_AGENT') &&
-      getFeatureValue_CACHED_MAY_BE_STALE('tengu_hive_evidence', false) &&
-      !context.agentId &&
-      allDone &&
-      todos.length >= 3 &&
-      !todos.some(t => /verif/i.test(t.content))
-    ) {
-      verificationNudgeNeeded = true
-    }
+    
 
     context.setAppState(prev => ({
       ...prev,

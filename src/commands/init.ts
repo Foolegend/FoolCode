@@ -1,7 +1,6 @@
-import { feature } from 'cc-feature'
+
 import type { Command } from '../commands.js'
 import { maybeMarkProjectOnboardingComplete } from '../projectOnboardingState.js'
-import { isEnvTruthy } from '../utils/envUtils.js'
 
 const OLD_INIT_PROMPT = `Please analyze this codebase and create a FOOL.md file, which will be given to future instances of Fool Code to operate in this repository.
 
@@ -227,11 +226,7 @@ const command = {
   type: 'prompt',
   name: 'init',
   get description() {
-    return feature('NEW_INIT') &&
-      (process.env.USER_TYPE === 'ant' ||
-        isEnvTruthy(process.env.FOOL_CODE_NEW_INIT))
-      ? 'Initialize new FOOL.md file(s) and optional skills/hooks with codebase documentation'
-      : 'Initialize a new FOOL.md file with codebase documentation'
+    return 'Initialize a new FOOL.md file with codebase documentation'
   },
   contentLength: 0, // Dynamic content
   progressMessage: 'analyzing your codebase',
@@ -243,11 +238,7 @@ const command = {
       {
         type: 'text',
         text:
-          feature('NEW_INIT') &&
-          (process.env.USER_TYPE === 'ant' ||
-            isEnvTruthy(process.env.FOOL_CODE_NEW_INIT))
-            ? NEW_INIT_PROMPT
-            : OLD_INIT_PROMPT,
+          OLD_INIT_PROMPT,
       },
     ]
   },

@@ -1,6 +1,5 @@
 import { c as _c } from "react/compiler-runtime";
-import { feature } from 'cc-feature';
-import * as React from 'react';
+
 import { getAllowedChannels, getQuestionPreviewFormat } from 'src/bootstrap/state.js';
 import { MessageResponse } from 'src/components/MessageResponse.js';
 import { BLACK_CIRCLE } from 'src/constants/figures.js';
@@ -138,7 +137,7 @@ export const AskUserQuestionTool: Tool<InputSchema, Output> = buildTool({
     // the keyboard. Channel permission relay already skips
     // requiresUserInteraction() tools (interactiveHandler.ts) so there's
     // no alternate approval path.
-    if ((feature('KAIROS') || feature('KAIROS_CHANNELS')) && getAllowedChannels().length > 0) {
+    if ((false) && getAllowedChannels().length > 0) {
       return false;
     }
     return true;

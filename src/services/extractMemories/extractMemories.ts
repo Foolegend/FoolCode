@@ -13,7 +13,7 @@
  * initExtractMemories() in beforeEach to get a fresh closure.
  */
 
-import { feature } from 'cc-feature'
+
 import { basename } from 'path'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
@@ -56,15 +56,10 @@ import {
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
-import {
-  buildExtractAutoOnlyPrompt,
-  buildExtractCombinedPrompt,
-} from './prompts.js'
+import { buildExtractAutoOnlyPrompt } from './prompts.js';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const teamMemPaths = feature('TEAMMEM')
-  ? (require('../../memdir/teamMemPaths.js') as typeof import('../../memdir/teamMemPaths.js'))
-  : null
+const teamMemPaths = null
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 // ============================================================================
@@ -359,9 +354,7 @@ export function initExtractMemories(): void {
       return
     }
 
-    const teamMemoryEnabled = feature('TEAMMEM')
-      ? teamMemPaths!.isTeamMemoryEnabled()
-      : false
+    const teamMemoryEnabled = false
 
     const skipIndex = getFeatureValue_CACHED_MAY_BE_STALE(
       'tengu_moth_copse',
@@ -400,13 +393,7 @@ export function initExtractMemories(): void {
       )
 
       const userPrompt =
-        feature('TEAMMEM') && teamMemoryEnabled
-          ? buildExtractCombinedPrompt(
-              newMessageCount,
-              existingMemories,
-              skipIndex,
-            )
-          : buildExtractAutoOnlyPrompt(
+        buildExtractAutoOnlyPrompt(
               newMessageCount,
               existingMemories,
               skipIndex,
@@ -465,9 +452,7 @@ export function initExtractMemories(): void {
       const memoryPaths = writtenPaths.filter(
         p => basename(p) !== ENTRYPOINT_NAME,
       )
-      const teamCount = feature('TEAMMEM')
-        ? count(memoryPaths, teamMemPaths!.isTeamMemPath)
-        : 0
+      const teamCount = 0
 
       // Log extraction event with usage from the forked agent
       logEvent('tengu_extract_memories_extraction', {
@@ -489,9 +474,7 @@ export function initExtractMemories(): void {
       )
       if (memoryPaths.length > 0) {
         const msg = createMemorySavedMessage(memoryPaths)
-        if (feature('TEAMMEM')) {
-          msg.teamCount = teamCount
-        }
+        
         appendSystemMessage?.(msg)
       }
     } catch (error) {

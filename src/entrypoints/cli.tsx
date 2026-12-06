@@ -1,4 +1,4 @@
-import { feature } from 'cc-feature';
+
 
 // Bugfix for corepack auto-pinning, which adds yarnpkg to peoples' package.jsons
 // eslint-disable-next-line custom-rules/no-top-level-side-effects
@@ -18,12 +18,6 @@ if (process.env.FOOL_CODE_REMOTE === 'true') {
 // module-level consts at import time — init() runs too late. feature() gate
 // DCEs this entire block from external builds.
 // eslint-disable-next-line custom-rules/no-top-level-side-effects, custom-rules/no-process-env-top-level
-if (feature('ABLATION_BASELINE') && process.env.FOOL_CODE_ABLATION_BASELINE) {
-  for (const k of ['FOOL_CODE_SIMPLE', 'FOOL_CODE_DISABLE_THINKING', 'DISABLE_INTERLEAVED_THINKING', 'DISABLE_COMPACT', 'DISABLE_AUTO_COMPACT', 'FOOL_CODE_DISABLE_AUTO_MEMORY', 'FOOL_CODE_DISABLE_BACKGROUND_TASKS']) {
-    // eslint-disable-next-line custom-rules/no-top-level-side-effects, custom-rules/no-process-env-top-level
-    process.env[k] ??= '1';
-  }
-}
 
 /**
  * Bootstrap entrypoint for the VS Code extension.
