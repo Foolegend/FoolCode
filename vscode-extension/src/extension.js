@@ -73,33 +73,9 @@ function normalizeImages(images) {
   return normalized
 }
 
-function isFoolCodeRepo(dir) {
-  try {
-    return (
-      fs.existsSync(path.join(dir, 'compat', 'preload.ts')) &&
-      fs.existsSync(path.join(dir, 'src', 'entrypoints', 'cli.tsx'))
-    )
-  } catch {
-    return false
-  }
-}
-
-function climbToRepo(start) {
-  if (!start) return undefined
-  let dir = path.resolve(start)
-  for (let i = 0; i < 8; i += 1) {
-    if (isFoolCodeRepo(dir)) return dir
-    const parent = path.dirname(dir)
-    if (parent === dir) break
-    dir = parent
-  }
-  return undefined
-}
-
 function readConfig() {
   const config = vscode.workspace.getConfiguration('foolcode')
   return {
-    repoPath: String(config.get('repoPath') || '').trim(),
     workingDirectory: String(config.get('workingDirectory') || '').trim(),
     bunPath: String(config.get('bunPath') || 'bun').trim() || 'bun',
     permissionMode: String(config.get('permissionMode') || 'default'),
@@ -111,7 +87,6 @@ function readConfig() {
     preferredLocation: String(
       config.get('preferredLocation') || 'secondarySidebar',
     ),
-    cliSource: String(config.get('cliSource') || 'auto'),
   }
 }
 
@@ -119,29 +94,21 @@ function bundledCliPath(context) {
   return path.join(context.extensionUri.fsPath, 'bundled', 'foolcode.js')
 }
 
-function resolveCliSource(context, config) {
+/**
+ * The extension always runs the CLI bundled inside the VSIX. There is no
+ * checkout mode: the extension never runs the FoolCode sources from a local
+ * clone of the repository.
+ */
+function resolveBundledCli(context) {
   const bundlePath = bundledCliPath(context)
-  const hasBundle = fs.existsSync(bundlePath)
-  const repoPath = findRepoPath(config)
-
-  if (config.cliSource === 'bundled') {
-    return hasBundle ? { mode: 'bundled', bundlePath } : undefined
-  }
-  if (config.cliSource === 'checkout') {
-    return repoPath ? { mode: 'checkout', repoPath } : undefined
-  }
-  // auto: prefer a local checkout (picks up source edits), otherwise the
-  // self-contained bundle shipped inside the VSIX.
-  if (repoPath) return { mode: 'checkout', repoPath }
-  if (hasBundle) return { mode: 'bundled', bundlePath }
-  return undefined
+  return fs.existsSync(bundlePath) ? { bundlePath } : undefined
 }
 
-function pickCwd(config, source) {
+function pickCwd(config) {
   if (config.workingDirectory) return config.workingDirectory
   const folders = vscode.workspace.workspaceFolders
   if (folders && folders.length > 0) return folders[0].uri.fsPath
-  return (source && source.repoPath) || os.homedir()
+  return os.homedir()
 }
 
 function configHomePath() {
@@ -180,12 +147,9 @@ function restoreFailureText(result) {
   }
 }
 
-function resolveEnvFile(config, source, cwd) {
+function resolveEnvFile(config, cwd) {
   if (config.envFile) return config.envFile
   const candidates = []
-  if (source && source.repoPath) {
-    candidates.push(path.join(source.repoPath, '.env'))
-  }
   if (cwd) candidates.push(path.join(cwd, '.env'))
   for (const folder of vscode.workspace.workspaceFolders || []) {
     candidates.push(path.join(folder.uri.fsPath, '.env'))
@@ -206,10 +170,7 @@ function modelEnvCandidates(config) {
   const candidates = []
   if (config.envFile) candidates.push(config.envFile)
 
-  const repoPath = findRepoPath(config)
-  if (repoPath) candidates.push(path.join(repoPath, '.env'))
-
-  const cwd = pickCwd(config, repoPath ? { repoPath } : undefined)
+  const cwd = pickCwd(config)
   if (cwd) candidates.push(path.join(cwd, '.env'))
 
   for (const folder of vscode.workspace.workspaceFolders || []) {
@@ -229,25 +190,6 @@ const IDE_SYSTEM_PROMPT = [
   '- mcp__ide__getDiagnostics({ uri? }) returns language diagnostics for the workspace as JSON.',
   'Use mcp__ide__getDiagnostics after changing code to catch type, lint, and compile errors.',
 ].join(' ')
-
-function findRepoPath(config) {
-  const folders = (vscode.workspace.workspaceFolders || []).map(folder =>
-    folder.uri.fsPath,
-  )
-  const candidates = []
-  if (config.repoPath) candidates.push(config.repoPath)
-  if (config.workingDirectory) candidates.push(config.workingDirectory)
-  candidates.push(...folders)
-  const active = vscode.window.activeTextEditor
-  if (active && active.document.uri.scheme === 'file') {
-    candidates.push(path.dirname(active.document.uri.fsPath))
-  }
-  for (const candidate of candidates) {
-    const repo = climbToRepo(candidate)
-    if (repo) return repo
-  }
-  return undefined
-}
 
 class ChatViewProvider {
   constructor(context, output) {
@@ -363,13 +305,11 @@ class ChatViewProvider {
 
   configPayload() {
     const config = readConfig()
-    const source = resolveCliSource(this.context, config)
+    const source = resolveBundledCli(this.context)
     return {
-      repoPath: source && source.repoPath,
       bundlePath: source && source.bundlePath,
-      cliSource: source ? source.mode : 'none',
       cliAvailable: Boolean(source),
-      cwd: source ? pickCwd(config, source) : undefined,
+      cwd: source ? pickCwd(config) : undefined,
       bunPath: config.bunPath,
       permissionMode: config.permissionMode,
     }
@@ -449,9 +389,6 @@ class ChatViewProvider {
         break
       case 'rejectAllChanges':
         void this.rejectChanges([...this.changes.keys()])
-        break
-      case 'selectRepo':
-        this.handleSelectRepo()
         break
       case 'revealChat':
         void this.revealDefault()
@@ -553,25 +490,23 @@ class ChatViewProvider {
     if (epoch !== this.sessionEpoch || this.disposed) return undefined
 
     const config = readConfig()
-    const source = resolveCliSource(this.context, config)
+    const source = resolveBundledCli(this.context)
     if (!source) {
       this.postError(
-        'FoolCode CLI not found. Reinstall the extension (its bundled CLI is missing) or set "foolcode.repoPath" to a checkout containing compat/preload.ts and src/entrypoints/cli.tsx.',
+        'FoolCode CLI not found. Reinstall the extension — its bundled CLI is missing.',
       )
       this.postConfig()
       this.postStatus('idle')
       return undefined
     }
 
-    const cwd = pickCwd(config, source)
-    const envFile = resolveEnvFile(config, source, cwd)
+    const cwd = pickCwd(config)
+    const envFile = resolveEnvFile(config, cwd)
     const ideAvailable = Boolean(this.ideServer && this.ideServer.port)
     this.post(
       {
         type: 'info',
-        repoPath: source.repoPath,
         bundlePath: source.bundlePath,
-        cliSource: source.mode,
         cwd,
         envFile,
       },
@@ -582,7 +517,6 @@ class ChatViewProvider {
     let session
     try {
       session = new FoolCodeSession({
-        repoPath: source.repoPath,
         bundlePath: source.bundlePath,
         cwd,
         bunPath: config.bunPath,
@@ -747,8 +681,6 @@ class ChatViewProvider {
           this.post(
             {
               type: 'info',
-              repoPath: this.configPayload().repoPath,
-              cliSource: this.configPayload().cliSource,
               cwd: message.cwd,
               model: message.model,
               sessionId: message.session_id,
@@ -904,8 +836,7 @@ class ChatViewProvider {
     const requested = String(message.path || '')
     if (!requested) return
     const config = readConfig()
-    const source = resolveCliSource(this.context, config)
-    const base = pickCwd(config, source)
+    const base = pickCwd(config)
     const absolute = path.isAbsolute(requested)
       ? requested
       : path.resolve(base || '', requested)
@@ -929,27 +860,6 @@ class ChatViewProvider {
     if (typeof url !== 'string') return
     if (!/^https?:\/\//i.test(url)) return
     await vscode.env.openExternal(vscode.Uri.parse(url))
-  }
-
-  async handleSelectRepo() {
-    const picked = await vscode.window.showOpenDialog({
-      canSelectFiles: false,
-      canSelectFolders: true,
-      canSelectMany: false,
-      openLabel: 'Use as FoolCode repository',
-    })
-    if (!picked || picked.length === 0) return
-    const folder = picked[0].fsPath
-    if (!isFoolCodeRepo(folder)) {
-      vscode.window.showErrorMessage(
-        'That folder does not look like a FoolCode checkout (compat/preload.ts and src/entrypoints/cli.tsx were not found).',
-      )
-      return
-    }
-    await vscode.workspace
-      .getConfiguration('foolcode')
-      .update('repoPath', folder, vscode.ConfigurationTarget.Global)
-    this.postConfig()
   }
 
   openChatTab() {
@@ -1465,8 +1375,7 @@ class ChatViewProvider {
 
   /** Working directory used for both launching the CLI and finding sessions. */
   sessionCwd() {
-    const config = readConfig()
-    return pickCwd(config, resolveCliSource(this.context, config))
+    return pickCwd(readConfig())
   }
 
   async showSessionPicker() {

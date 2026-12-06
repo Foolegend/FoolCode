@@ -6,6 +6,9 @@
  *
  * Prerequisite: `bun run vscode-extension/test/mock-write.ts` on :8788.
  * Run: node vscode-extension/test/ideCli.test.js
+ *
+ * The session runs the CLI bundled inside the extension; rebuild it first
+ * (bun run vscode-extension/scripts/build-bundle.sh) after changing the CLI.
  */
 
 const assert = require('node:assert')
@@ -82,7 +85,7 @@ async function main() {
   console.log('[test] ide server:', ideServer.url)
 
   const session = new FoolCodeSession({
-    repoPath,
+    bundlePath: path.resolve(__dirname, '..', 'bundled', 'foolcode.js'),
     cwd: repoPath,
     bunPath: 'bun',
     permissionMode: 'default',

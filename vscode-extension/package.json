@@ -113,11 +113,6 @@
     "configuration": {
       "title": "FoolCode",
       "properties": {
-        "foolcode.repoPath": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "Path to the FoolCode checkout (the folder containing `compat/preload.ts` and `src/entrypoints/cli.tsx`). Leave empty to auto-detect from the workspace."
-        },
         "foolcode.workingDirectory": {
           "type": "string",
           "default": "",
@@ -148,7 +143,7 @@
         "foolcode.envFile": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Environment file with model credentials. Defaults to `<repoPath>/.env`."
+          "markdownDescription": "Environment file with model credentials. Defaults to `.env` in the working directory, then in the workspace folders, then `~/.fool/.env`."
         },
         "foolcode.extraArgs": {
           "type": "array",
@@ -157,21 +152,6 @@
           },
           "default": [],
           "markdownDescription": "Extra arguments appended to the FoolCode CLI command."
-        },
-        "foolcode.cliSource": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "bundled",
-            "checkout"
-          ],
-          "enumDescriptions": [
-            "Use a local checkout when one is detected, otherwise the CLI bundled in the extension.",
-            "Always run the self-contained CLI bundled in the extension (no checkout needed).",
-            "Require a local checkout (foolcode.repoPath or a detected FoolCode workspace)."
-          ],
-          "default": "auto",
-          "markdownDescription": "Which FoolCode CLI to run. The VSIX ships a self-contained `bundled/foolcode.js`, so no source checkout or `node_modules` is required. Bun is still the runtime."
         },
         "foolcode.preferredLocation": {
           "type": "string",

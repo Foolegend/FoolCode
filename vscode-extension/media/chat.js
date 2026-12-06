@@ -43,7 +43,6 @@
     deleteSession: document.getElementById('delete-session'),
     banner: document.getElementById('banner'),
     bannerText: document.getElementById('banner-text'),
-    bannerSelect: document.getElementById('banner-select'),
     bannerSettings: document.getElementById('banner-settings'),
   }
 
@@ -1212,7 +1211,8 @@
     } else if (state.status === 'exited') {
       dom.hint.textContent = 'Session ended — send a message to start a new one.'
     } else if (state.config.cliAvailable === false) {
-      dom.hint.textContent = 'Select your FoolCode checkout to get started.'
+      dom.hint.textContent =
+        'FoolCode CLI is missing — reinstall the extension.'
     } else {
       dom.hint.textContent = state.lastStats || ''
     }
@@ -1337,7 +1337,7 @@
     dom.banner.hidden = !missing
     if (missing) {
       dom.bannerText.textContent =
-        'FoolCode CLI not found. Reinstall the extension (its bundled CLI is missing) or choose a checkout.'
+        'FoolCode CLI not found. Reinstall the extension (its bundled CLI is missing).'
     }
     updateBadges()
     updateComposerHint()
@@ -1895,9 +1895,6 @@
   })
   dom.permissionMode.addEventListener('change', () => {
     post({ type: 'setPermissionMode', mode: dom.permissionMode.value })
-  })
-  dom.bannerSelect.addEventListener('click', () => {
-    post({ type: 'selectRepo' })
   })
   dom.bannerSettings.addEventListener('click', () => {
     post({ type: 'openSettings' })

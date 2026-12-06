@@ -4,8 +4,9 @@ A VS Code extension that gives FoolCode a native chat panel: streaming
 replies, an inline timeline of every tool call, and permission prompts that
 appear right inside the editor.
 
-The extension does **not** bundle an agent. It launches the FoolCode CLI from
-your local checkout in SDK (stream-json) mode and renders the conversation.
+The extension ships its own FoolCode CLI. It launches the bundled CLI in SDK
+(stream-json) mode and renders the conversation — the extension never runs the
+FoolCode sources from a local checkout.
 
 ## Features
 
@@ -80,8 +81,7 @@ your local checkout in SDK (stream-json) mode and renders the conversation.
 - **Self-contained CLI**: the VSIX ships `bundled/foolcode.js` — the whole
   FoolCode CLI (including `compat/preload.ts`) compiled into one file. No
   source checkout or `node_modules` is required; Bun is the only runtime
-  dependency. A local checkout is still preferred when one is detected
-  (`foolcode.cliSource: "auto"`).
+  dependency. The extension always runs this bundled CLI.
 - **IDE integration** through a built-in MCP server (`ide`):
   - `mcp__ide__getDiagnostics` exposes VS Code language diagnostics to the
     agent; the extension also appends a short system prompt telling the model
@@ -130,12 +130,10 @@ visible here too.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `foolcode.cliSource` | `auto` | `auto` uses a detected checkout, else the bundled CLI. `bundled` always uses `bundled/foolcode.js`; `checkout` requires a checkout. |
-| `foolcode.repoPath` | auto-detect | Folder containing `compat/preload.ts` and `src/entrypoints/cli.tsx`. Only needed for `checkout` mode; the bundled CLI works without it. |
 | `foolcode.workingDirectory` | first workspace folder | Directory the agent works in. |
 | `foolcode.bunPath` | `bun` | Bun executable. On Windows the extension resolves npm's `bun.cmd` shim automatically. |
 | `foolcode.permissionMode` | `default` | CLI permission mode. Also switchable in the chat header. |
-| `foolcode.envFile` | auto | Optional `.env` with credentials. When unset the extension looks in the checkout, the workspace, then `~/.fool/.env`. Model routing can also live in `~/.fool/settings.json` under `"env"` (upstream `ANTHROPIC_*` names); the extension does not force `FOOL_CODE_PROVIDER_MANAGED_BY_HOST`, so settings apply. |
+| `foolcode.envFile` | auto | Optional `.env` with credentials. When unset the extension looks in the working directory, then in the workspace folders, then `~/.fool/.env`. Model routing can also live in `~/.fool/settings.json` under `"env"` (upstream `ANTHROPIC_*` names); the extension does not force `FOOL_CODE_PROVIDER_MANAGED_BY_HOST`, so settings apply. |
 | `foolcode.extraArgs` | `[]` | Extra CLI arguments. |
 | `foolcode.preferredLocation` | `secondarySidebar` | Where `FoolCode: Open Chat` opens: the right sidebar or an editor tab. |
 | `foolcode.includeSelection` | `true` | Attach the active editor selection to outgoing messages. |
@@ -184,14 +182,10 @@ needs only Bun and a credentials source:
 
    ```json
    {
-     "foolcode.cliSource": "bundled",
      "foolcode.bunPath": "/home/<user>/.bun/bin/bun",
      "foolcode.workingDirectory": "/path/to/project"
    }
    ```
-
-   Use `cliSource: "checkout"` plus `foolcode.repoPath` only when running from
-   a source checkout (for FoolCode development).
 
 ## How it works
 
@@ -284,8 +278,7 @@ the same process, and the real CLI reporting `{"name":"ide","status":"connected"
 - If the official `anthropic.claude-code` extension is also installed, both
   write IDE lockfiles. Auto-connect may ask you to pick one; disable
   `foolcode.registerAsIde` to keep only the official extension discoverable.
-- The bundled CLI is a compiled copy of this checkout's JS. Features that read
+- The bundled CLI is a compiled copy of the FoolCode sources. Features that read
   files relative to the original source tree (some skill docs/assets) may be
-  reduced in bundled mode. Use `foolcode.cliSource: "checkout"` when developing
-  FoolCode itself.
+  reduced in bundled mode.
 - Bun is still required to execute the bundle.

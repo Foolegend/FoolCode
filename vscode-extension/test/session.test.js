@@ -8,6 +8,9 @@
  *   bun run scripts/mock-anthropic.ts &
  *   node vscode-extension/test/session.test.js
  *
+ * The session runs the CLI bundled inside the extension; rebuild it first
+ * (bun run vscode-extension/scripts/build-bundle.sh) after changing the CLI.
+ *
  * Verifies: stream-json turn, can_use_tool round trip, Bash tool result, and
  * a second turn on the same long-lived process.
  */
@@ -20,6 +23,7 @@ const path = require('node:path')
 const { FoolCodeSession } = require('../src/foolcodeSession')
 
 const repoPath = path.resolve(__dirname, '..', '..')
+const bundlePath = path.resolve(__dirname, '..', 'bundled', 'foolcode.js')
 const envFile = path.join(os.tmpdir(), `foolcode-vscode-test-${process.pid}.env`)
 
 fs.writeFileSync(
@@ -46,7 +50,7 @@ let results = 0
 let finished = false
 
 const session = new FoolCodeSession({
-  repoPath,
+  bundlePath,
   cwd: repoPath,
   bunPath: 'bun',
   permissionMode: 'default',

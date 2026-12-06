@@ -32,7 +32,7 @@ fs.writeFileSync(
 )
 
 const session = new FoolCodeSession({
-  repoPath: path.resolve(__dirname, '..', '..'),
+  bundlePath: path.resolve(__dirname, '..', 'bundled', 'foolcode.js'),
   cwd: path.resolve(__dirname, '..', '..'),
   bunPath: 'bun',
   permissionMode: 'default',

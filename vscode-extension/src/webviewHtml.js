@@ -67,7 +67,6 @@ function getChatHtml(webview, extensionUri) {
     <div id="banner" class="banner" hidden>
       <span id="banner-text"></span>
       <span class="banner-actions">
-        <button id="banner-select" class="link-button">Select repository</button>
         <button id="banner-settings" class="link-button">Settings</button>
       </span>
     </div>

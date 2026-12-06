@@ -224,39 +224,21 @@ class FoolCodeSession extends EventEmitter {
 
   start() {
     if (this.child) return
-    const repoPath = this.options.repoPath
     const bundlePath = this.options.bundlePath
-    let cwd
-    let args
-
-    if (bundlePath) {
-      // Self-contained bundle shipped inside the VSIX: no checkout or
-      // node_modules required. The bundle already contains compat/preload.ts.
-      if (!fs.existsSync(bundlePath)) {
-        throw new Error(`Bundled FoolCode CLI not found: ${bundlePath}`)
-      }
-      cwd = this.options.cwd || process.cwd()
-      args = [bundlePath]
-    } else if (repoPath) {
-      cwd = this.options.cwd || repoPath
-      const preload = path.join(repoPath, 'compat', 'preload.ts')
-      const entry = path.join(repoPath, 'src', 'entrypoints', 'cli.tsx')
-      if (!fs.existsSync(preload)) {
-        throw new Error(`compat/preload.ts not found under ${repoPath}`)
-      }
-      if (!fs.existsSync(entry)) {
-        throw new Error(`src/entrypoints/cli.tsx not found under ${repoPath}`)
-      }
-      args = ['run', '--preload', preload, entry]
-    } else {
+    if (!bundlePath) {
       throw new Error(
-        'FoolCode CLI is not configured (need repoPath or bundlePath).',
+        'FoolCode CLI is not configured (the bundled CLI path is missing).',
       )
     }
+    // Self-contained bundle shipped inside the VSIX: no source checkout and
+    // no node_modules required. The bundle already contains compat/preload.ts.
+    if (!fs.existsSync(bundlePath)) {
+      throw new Error(`Bundled FoolCode CLI not found: ${bundlePath}`)
+    }
+    const cwd = this.options.cwd || process.cwd()
+    const args = [bundlePath]
 
-    const envFile =
-      this.options.envFile ||
-      (repoPath ? path.join(repoPath, '.env') : undefined)
+    const envFile = this.options.envFile
     const env = {
       ...process.env,
       ...(envFile ? readEnvFile(envFile) : {}),
@@ -336,7 +318,6 @@ class FoolCodeSession extends EventEmitter {
         pid: child.pid,
         args,
         file: launch.file,
-        repoPath,
         bundlePath,
       })
     })
