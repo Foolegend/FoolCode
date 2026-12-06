@@ -45,12 +45,6 @@ import { gitDiffSchema, hunkSchema } from '../FileEditTool/types.js'
 import { FILE_WRITE_TOOL_NAME, getWriteToolDescription } from './prompt.js'
 import {
   getToolUseSummary,
-  isResultTruncated,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseRejectedMessage,
-  userFacingName,
 } from './UI.js'
 
 const inputSchema = lazySchema(() =>
@@ -99,7 +93,6 @@ export const FileWriteTool = buildTool({
   async description() {
     return 'Write a file to the local filesystem.'
   },
-  userFacingName,
   getToolUseSummary,
   getActivityDescription(input) {
     const summary = getToolUseSummary(input)
@@ -108,8 +101,6 @@ export const FileWriteTool = buildTool({
   async prompt() {
     return getWriteToolDescription()
   },
-  renderToolUseMessage,
-  isResultTruncated,
   get inputSchema(): InputSchema {
     return inputSchema()
   },
@@ -140,9 +131,6 @@ export const FileWriteTool = buildTool({
       appState.toolPermissionContext,
     )
   },
-  renderToolUseRejectedMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   extractSearchText() {
     // Transcript render shows either content (create, via HighlightedCode)
     // or a structured diff (update). The heuristic's 'content' allowlist key

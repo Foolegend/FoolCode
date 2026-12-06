@@ -17,9 +17,6 @@ import { asSystemPrompt } from '../../utils/systemPromptType.js'
 import { getWebSearchPrompt, WEB_SEARCH_TOOL_NAME } from './prompt.js'
 import {
   getToolUseSummary,
-  renderToolResultMessage,
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
 } from './UI.js'
 
 const inputSchema = lazySchema(() =>
@@ -223,9 +220,6 @@ export const WebSearchTool = buildTool({
   async prompt() {
     return getWebSearchPrompt()
   },
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolResultMessage,
   extractSearchText() {
     // renderToolResultMessage shows only "Did N searches in Xs" chrome —
     // the results[] content never appears on screen. Heuristic would index

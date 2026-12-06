@@ -21,10 +21,6 @@ import { NOTEBOOK_EDIT_TOOL_NAME } from './constants.js'
 import { DESCRIPTION, PROMPT } from './prompt.js'
 import {
   getToolUseSummary,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
-  renderToolUseRejectedMessage,
 } from './UI.js'
 
 export const inputSchema = lazySchema(() =>
@@ -169,10 +165,6 @@ export const NotebookEditTool = buildTool({
         }
     }
   },
-  renderToolUseMessage,
-  renderToolUseRejectedMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   async validateInput(
     { notebook_path, cell_type, cell_id, edit_mode = 'replace' },
     toolUseContext: ToolUseContext,

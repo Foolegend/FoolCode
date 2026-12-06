@@ -9,9 +9,6 @@ import { isPreapprovedHost } from './preapproved.js'
 import { DESCRIPTION, WEB_FETCH_TOOL_NAME } from './prompt.js'
 import {
   getToolUseSummary,
-  renderToolResultMessage,
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
 } from './UI.js'
 import {
   applyPromptToMarkdown,
@@ -202,9 +199,6 @@ ${DESCRIPTION}`
     }
     return { result: true }
   },
-  renderToolUseMessage,
-  renderToolUseProgressMessage,
-  renderToolResultMessage,
   async call(
     { url, prompt },
     { abortController, options: { isNonInteractiveSession } },

@@ -28,12 +28,6 @@ import { logError } from './log.js'
 import { getPlatform } from './platform.js'
 import { lt } from './semver.js'
 
-// Lazy: IdeOnboardingDialog.tsx pulls React/ink; only needed in interactive onboarding path
-/* eslint-disable @typescript-eslint/no-require-imports */
-const ideOnboardingDialog =
-  (): typeof import('src/components/IdeOnboardingDialog.js') =>
-    require('src/components/IdeOnboardingDialog.js')
-
 import { createAbortController } from './abortController.js'
 import { logForDebugging } from './debug.js'
 import { envDynamic } from './envDynamic.js'
@@ -1297,6 +1291,13 @@ export async function closeOpenDiffs(
  * @param onIdeDetected Callback to be called when an IDE is detected (including null)
  * @param onInstallationComplete Callback to be called when extension installation is complete
  */
+/** Whether the IDE onboarding dialog has already been shown for this terminal. */
+function hasIdeOnboardingBeenShown(): boolean {
+  const config = getGlobalConfig()
+  const terminal = envDynamic.terminal || 'unknown'
+  return config.hasIdeOnboardingBeenShown?.[terminal] === true
+}
+
 export async function initializeIdeIntegration(
   onIdeDetected: (ide: DetectedIDEInfo | null) => void,
   ideToInstallExtension: IdeType | null,
@@ -1338,7 +1339,7 @@ export async function initializeIdeIntegration(
               if (
                 !isAlreadyInstalled &&
                 status?.installed === true &&
-                !ideOnboardingDialog().hasIdeOnboardingDialogBeenShown()
+                !hasIdeOnboardingBeenShown()
               ) {
                 onShowIdeOnboarding()
               }
@@ -1349,7 +1350,7 @@ export async function initializeIdeIntegration(
         void isIDEExtensionInstalled(ideType).then(async installed => {
           if (
             installed &&
-            !ideOnboardingDialog().hasIdeOnboardingDialogBeenShown()
+            !hasIdeOnboardingBeenShown()
           ) {
             onShowIdeOnboarding()
           }

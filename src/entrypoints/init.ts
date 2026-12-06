@@ -225,11 +225,6 @@ export const init = memoize(async (): Promise<void> => {
         return
       }
 
-      // Show the invalid config dialog with the error object and wait for it to complete
-      return import('../components/InvalidConfigDialog.js').then(m =>
-        m.showInvalidConfigDialog({ error }),
-      )
-      // Dialog itself handles process.exit, so we don't need additional cleanup here
     } else {
       // For non-config errors, rethrow them
       throw error

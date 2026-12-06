@@ -52,7 +52,6 @@ import { isUsing3PServices, isClaudeAISubscriber } from './utils/auth.js'
 import { isFirstPartyAnthropicBaseUrl } from './utils/model/providers.js'
 
 import {
-  extraUsage,
   extraUsageNonInteractive,
 } from './commands/extra-usage/index.js'
 
@@ -112,7 +111,6 @@ const COMMANDS = memoize((): Command[] => [
   review,
   ultrareview,
   securityReview,
-  extraUsage,
   extraUsageNonInteractive,
   usageReport,
 ])

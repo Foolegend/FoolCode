@@ -15,7 +15,6 @@ import { buildPostCompactMessages } from '../../services/compact/compact.js';
 import { resetMicrocompactState } from '../../services/compact/microCompact.js';
 import type { Progress as AgentProgress } from '../../tools/AgentTool/AgentTool.js';
 import { runAgent } from '../../tools/AgentTool/runAgent.js';
-import { renderToolUseProgressMessage } from '../../tools/AgentTool/UI.js';
 import type { CommandResultDisplay } from '../../types/command.js';
 import { createAbortController } from '../abortController.js';
 import { getAgentContext } from '../agentContext.js';
@@ -211,10 +210,7 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
   // Helper to update progress display using agent progress UI
   const updateProgress = (): void => {
     setToolJSX({
-      jsx: renderToolUseProgressMessage(progressMessages, {
-        tools: context.options.tools,
-        verbose: false
-      }),
+      jsx: null,
       shouldHidePromptInput: false,
       shouldContinueAnimation: true,
       showSpinner: true

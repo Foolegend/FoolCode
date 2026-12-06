@@ -25,9 +25,6 @@ import { plural } from '../../utils/stringUtils.js'
 import { GREP_TOOL_NAME, getDescription } from './prompt.js'
 import {
   getToolUseSummary,
-  renderToolResultMessage,
-  renderToolUseErrorMessage,
-  renderToolUseMessage,
 } from './UI.js'
 
 const inputSchema = lazySchema(() =>
@@ -241,9 +238,6 @@ export const GrepTool = buildTool({
   async prompt() {
     return getDescription()
   },
-  renderToolUseMessage,
-  renderToolUseErrorMessage,
-  renderToolResultMessage,
   // SearchResultSummary shows content (mode=content) or filenames.join.
   // numFiles/numLines/numMatches are chrome ("Found 3 files") — fine to
   // skip (under-count, not phantom). Glob reuses this via UI.tsx:65.
