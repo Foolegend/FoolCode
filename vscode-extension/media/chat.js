@@ -434,6 +434,24 @@
     dom.hint.textContent = '已载入之前发送的内容，编辑后按 Enter 重新发送'
   }
 
+  /** Insert a file/selection reference from the editor or explorer menu. */
+  function appendComposerText(text) {
+    const value = typeof text === 'string' ? text : ''
+    if (!value.trim()) return
+    const current = dom.input.value
+    dom.input.value = current.trim()
+      ? `${current.replace(/\s*$/, '')}\n\n${value}`
+      : value
+    closeSlashMenu()
+    autoResize()
+    updateSendState()
+    dom.input.focus()
+    const end = dom.input.value.length
+    if (dom.input.setSelectionRange) dom.input.setSelectionRange(end, end)
+    dom.input.scrollTop = dom.input.scrollHeight
+    dom.hint.textContent = '已添加到输入框'
+  }
+
   // Full-size preview for images in the transcript and attachment strip.
   let imagePreview = null
   let imagePreviewKeyHandler = null
@@ -1940,6 +1958,9 @@
         break
       case 'event':
         handleEvent(message.event, message.interrupted === true)
+        break
+      case 'appendComposer':
+        appendComposerText(message.text)
         break
       case 'permissionRequest':
         addPermissionCard(message)

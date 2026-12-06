@@ -29,6 +29,8 @@
     "onCommand:foolcode.deleteSession",
     "onCommand:foolcode.selectModel",
     "onCommand:foolcode.stop",
+    "onCommand:foolcode.addFileToInput",
+    "onCommand:foolcode.addSelectionToInput",
     "onCommand:foolcode.diff.accept",
     "onCommand:foolcode.diff.reject"
   ],
@@ -90,6 +92,16 @@
         "category": "FoolCode"
       },
       {
+        "command": "foolcode.addFileToInput",
+        "title": "Add File to Chat Input",
+        "category": "FoolCode"
+      },
+      {
+        "command": "foolcode.addSelectionToInput",
+        "title": "Add Selection to Chat Input",
+        "category": "FoolCode"
+      },
+      {
         "command": "foolcode.diff.accept",
         "title": "Accept Diff",
         "category": "FoolCode",
@@ -103,6 +115,20 @@
       }
     ],
     "menus": {
+      "explorer/context": [
+        {
+          "command": "foolcode.addFileToInput",
+          "when": "resourceScheme == file",
+          "group": "9_foolcode@1"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "foolcode.addSelectionToInput",
+          "when": "editorHasSelection",
+          "group": "9_foolcode@1"
+        }
+      ],
       "editor/title": [
         {
           "command": "foolcode.diff.accept",

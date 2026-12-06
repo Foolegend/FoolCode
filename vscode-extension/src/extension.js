@@ -44,6 +44,10 @@ const {
   restoreReviewState,
 } = require('./reviewState')
 const {
+  mentionForFile,
+  mentionForSelection,
+} = require('./composerReference')
+const {
   splitLines,
   computeHunks,
   hunkSignature,
@@ -234,6 +238,9 @@ class ChatViewProvider {
     this.ideReady = Promise.resolve()
     this.previewedToolIds = new Set()
     this.commandsPayload = null
+    // Insertions from the file/selection context menus. Queued until a
+    // webview reports it is ready, otherwise postMessage would drop them.
+    this.pendingComposerText = []
     this.interruptTimer = null
     this.forcingStop = false
     // Set when the user asks to stop the current turn so the resulting
@@ -436,6 +443,7 @@ class ChatViewProvider {
 
   attachWebview(webview) {
     const surface = {
+      ready: false,
       post: message => {
         try {
           void webview.postMessage(message)
@@ -447,7 +455,9 @@ class ChatViewProvider {
     this.surfaces.add(surface)
     const listener = webview.onDidReceiveMessage(message => {
       if (message && message.type === 'ready') {
+        surface.ready = true
         this.sendInitialState(surface)
+        this.flushComposerTo(surface)
       } else {
         this.onWebviewMessage(message)
       }
@@ -627,9 +637,6 @@ class ChatViewProvider {
     const promptText = selection ? `${selection}\n\n${userText}` : userText
 
     const content = []
-    if (promptText) {
-      content.push({ type: 'text', text: promptText })
-    }
     for (const image of imageList) {
       content.push({
         type: 'image',
@@ -639,6 +646,12 @@ class ChatViewProvider {
           data: image.data,
         },
       })
+    }
+    // The CLI extracts @file mentions from the *last* content block, so the
+    // text has to come after images for references to expand when both are
+    // present.
+    if (promptText) {
+      content.push({ type: 'text', text: promptText })
     }
 
     this.post({ type: 'userMessage', text: userText, images: imageList })
@@ -1304,6 +1317,76 @@ class ChatViewProvider {
     } catch {
       // ignore
     }
+  }
+
+  /**
+   * Insert `@file` / `@file#Lx-y` reference text into the chat composer.
+   * Queued until a surface is ready; the CLI expands the reference when the
+   * next prompt is processed, so no session is required here.
+   */
+  appendToComposer(text) {
+    const value = typeof text === 'string' ? text.trim() : ''
+    if (!value) return
+    const ready = [...this.surfaces].filter(surface => surface.ready)
+    if (ready.length === 0) {
+      this.pendingComposerText.push(value)
+      return
+    }
+    for (const surface of ready) {
+      surface.post({ type: 'appendComposer', text: value })
+    }
+  }
+
+  flushComposerTo(surface) {
+    if (this.pendingComposerText.length === 0) return
+    const queued = this.pendingComposerText
+    this.pendingComposerText = []
+    for (const text of queued) {
+      surface.post({ type: 'appendComposer', text })
+    }
+  }
+
+  /** Explorer context menu: add the clicked file/folder to the composer. */
+  async addFileToComposer(resource) {
+    const uri =
+      resource instanceof vscode.Uri
+        ? resource
+        : vscode.window.activeTextEditor
+          ? vscode.window.activeTextEditor.document.uri
+          : undefined
+    if (!uri || uri.scheme !== 'file') return
+    const mention = mentionForFile(uri.fsPath, this.sessionCwd())
+    if (!mention) return
+    await this.revealDefault()
+    this.appendToComposer(mention)
+  }
+
+  /** Editor context menu: add the selected lines to the composer. */
+  async addSelectionToComposer() {
+    const editor = vscode.window.activeTextEditor
+    if (!editor || editor.selection.isEmpty) return
+    const document = editor.document
+    const { start, end } = editor.selection
+    // A selection ending at column 0 does not include that line.
+    const lastLine =
+      end.character === 0 && end.line > start.line ? end.line : end.line + 1
+    let text = ''
+    if (document.uri.scheme === 'file') {
+      text = mentionForSelection(
+        document.uri.fsPath,
+        this.sessionCwd(),
+        start.line + 1,
+        lastLine,
+      )
+    } else {
+      const selected = document.getText(editor.selection)
+      if (!selected.trim()) return
+      const fence = '```'
+      text = `${fence}${document.languageId || ''}\n${selected.replace(/\s+$/, '')}\n${fence}`
+    }
+    if (!text) return
+    await this.revealDefault()
+    this.appendToComposer(text)
   }
 
   /** Stop the current CLI process so the next message starts a fresh one. */
@@ -2351,6 +2434,12 @@ function activate(context) {
       provider.stopRequested = true
       provider.session.interrupt()
     }),
+    vscode.commands.registerCommand('foolcode.addFileToInput', resource =>
+      provider.addFileToComposer(resource),
+    ),
+    vscode.commands.registerCommand('foolcode.addSelectionToInput', () =>
+      provider.addSelectionToComposer(),
+    ),
     vscode.commands.registerCommand('foolcode.diff.accept', () =>
       ideHost.acceptActiveDiff(),
     ),
