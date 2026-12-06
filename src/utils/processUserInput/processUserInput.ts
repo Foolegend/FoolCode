@@ -8,12 +8,7 @@ import { randomUUID } from 'crypto'
 import type { QuerySource } from 'src/constants/querySource.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import { getContentText } from 'src/utils/messages.js'
-import {
-  findCommand,
-  getCommandName,
-  isBridgeSafeCommand,
-  type LocalJSXCommandContext,
-} from '../../commands.js'
+import { type LocalJSXCommandContext } from '../../commands.js';
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import type { IDESelection } from '../../hooks/useIdeSelection.js'
 import type { SetToolJSXFn, ToolUseContext } from '../../Tool.js'
@@ -47,13 +42,9 @@ import {
   maybeResizeAndDownsampleImageBlock,
 } from '../imageResizer.js'
 import { storeImages } from '../imageStore.js'
-import {
-  createCommandInputMessage,
-  createSystemMessage,
-  createUserMessage,
-} from '../messages.js'
+import { createSystemMessage, createUserMessage } from '../messages.js';
 import { queryCheckpoint } from '../queryProfiler.js'
-import { parseSlashCommand } from '../slashCommandParsing.js'
+
 import {
   hasUltraplanKeyword,
   replaceUltraplanKeyword,
@@ -419,38 +410,10 @@ async function processUserInputBase(
   }
   queryCheckpoint('query_pasted_image_processing_end')
 
-  // Bridge-safe slash command override: mobile/web clients set bridgeOrigin
-  // with skipSlashCommands still true (defense-in-depth against exit words and
-  // immediate-command fast paths). Resolve the command here — if it passes
-  // isBridgeSafeCommand, clear the skip so the gate below opens. If it's a
-  // known-but-unsafe command (local-jsx UI or terminal-only), short-circuit
-  // with a helpful message rather than letting the model see raw "/config".
-  let effectiveSkipSlash = skipSlashCommands
-  if (bridgeOrigin && inputString !== null && inputString.startsWith('/')) {
-    const parsed = parseSlashCommand(inputString)
-    const cmd = parsed
-      ? findCommand(parsed.commandName, context.options.commands)
-      : undefined
-    if (cmd) {
-      if (isBridgeSafeCommand(cmd)) {
-        effectiveSkipSlash = false
-      } else {
-        const msg = `/${getCommandName(cmd)} isn't available over Remote Control.`
-        return {
-          messages: [
-            createUserMessage({ content: inputString, uuid }),
-            createCommandInputMessage(
-              `<local-command-stdout>${msg}</local-command-stdout>`,
-            ),
-          ],
-          shouldQuery: false,
-          resultText: msg,
-        }
-      }
-    }
-    // Unknown /foo or unparseable — fall through to plain text, same as
-    // pre-#19134. A mobile user typing "/shrug" shouldn't see "Unknown skill".
-  }
+  // Remote Control bridge inbound is not part of this build: slash commands
+  // from mobile/web clients are not accepted, so the bridge-safe override is
+  // gone and skipSlashCommands is used as-is.
+  const effectiveSkipSlash = skipSlashCommands
 
   // Ultraplan keyword — route through /ultraplan. Detect on the
   // pre-expansion input so pasted content containing the word cannot
