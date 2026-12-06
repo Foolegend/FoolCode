@@ -73,92 +73,11 @@ CLI 只保留无头（`--print` / SDK stream-json）模式：交互式 TUI、终
 （`mcp` / `auth` / `plugin` / `doctor` / `update` 等）以及远程控制、守护进程等
 入口已删除，VS Code 扩展是唯一的使用方。
 
-### `FoolCode` 命令
-
-装好 PATH 后直接输入 `FoolCode` 就能启动：
-
-```powershell
-FoolCode "帮我看看这个 bug"   # 默认 print 模式（需要提示词）
-FoolCode --mode plan "…"     # 本次以只读规划模式启动
-FoolCode --modes             # 列出所有启动模式
-FoolCode --show-config       # 查看模型配置（settings.json / .env，token 脱敏）
-FoolCode -p "你好"           # 转发参数给 CLI
-```
-
-启动模式决定附加到 CLI 的参数：
-
-| 模式 | 说明 | 附加参数 |
-| --- | --- | --- |
-| `print`（默认） | 无头单次查询 | `--print` |
-| `plan` | 只读规划，不修改文件 | `--print --permission-mode plan` |
-| `acceptEdits` | 自动接受文件编辑 | `--print --permission-mode acceptEdits` |
-| `bypass` | 跳过所有权限检查（危险，仅限可信/隔离环境） | `--print --permission-mode bypassPermissions` |
-| `bare` | 最小化启动，跳过 hooks/LSP/插件同步 | `--print --bare` |
-
-设置默认模式，优先级从高到低：
-
-1. 命令行 `--mode <模式>`
-2. 环境变量 `FOOLCODE_MODE`
-3. `<仓库>/scripts/foolcode.config.json`
-4. `~/.fool/foolcode.config.json`
-
-配置文件格式为 `{ "mode": "plan" }`，模板见
-[scripts/foolcode.config.example.json](scripts/foolcode.config.example.json)：
-
-```powershell
-Copy-Item .\scripts\foolcode.config.example.json ~\.fool\foolcode.config.json
-# 然后编辑 ~/.fool/foolcode.config.json，把 mode 改成 plan / bare / acceptEdits / print
-```
-
-安装到用户 PATH（幂等，只需一次，之后新开的终端可用 `FoolCode`）。
-
-前提：已安装 Bun，并在仓库根目录执行过一次 `bun install`。
-
-**Windows（cmd / PowerShell）**
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-foolcode-shim.ps1
-FoolCode --version
-```
-
-**Linux / macOS / WSL / Git Bash**
+命令行入口 `FoolCode`（`scripts/FoolCode*` 启动器、PATH shim 与模式配置）已删除：
+CLI 不再作为独立命令行工具提供，只由 VS Code 扩展以无头模式驱动。需要直接跑 CLI 时：
 
 ```bash
-bash ./scripts/install-foolcode-shim.sh
-source ~/.bashrc        # zsh 用户改为 ~/.zshrc
-FoolCode --version
-```
-
-不想修改 shell profile 时，也可以只在当前终端使用：
-
-```bash
-export PATH="/path/to/FoolCode/scripts:$PATH"
-```
-
-注意：不要直接把 `scripts/FoolCode` 符号链接到别处——它按自身所在目录查找
-`FoolCode.ts`；请把 `scripts` 目录加入 PATH。
-
-安装 Bun（Linux / macOS / WSL）：
-
-```bash
-curl -fsSL https://bun.sh/install | bash
-```
-
-撤销：从用户 PATH 中删掉 `scripts` 目录（Unix 也可运行
-`bash ./scripts/install-foolcode-shim.sh --uninstall`）。
-
-实现：[scripts/FoolCode.cmd](scripts/FoolCode.cmd)（cmd / PowerShell）和
-[scripts/FoolCode](scripts/FoolCode)（Git Bash）只是定位 Bun 的瘦 shim，模式解析与
-启动逻辑在 [scripts/FoolCode.ts](scripts/FoolCode.ts)。
-
-CLI 内部提示里出现的 `fool ...` 是历史命令名；在本仓库中请用 `FoolCode`
-执行同样的参数（例如 `FoolCode update`、`FoolCode --resume <id>`）。旧的
-`fool` 别名已移除。
-
-低层等价命令仍然是：
-
-```bash
-bun run --preload ./compat/preload.ts ./src/entrypoints/cli.tsx
+bun run start -- "你好"     # 等价于 --print "你好"
 ```
 
 ### VS Code 扩展
