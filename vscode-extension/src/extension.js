@@ -40,6 +40,10 @@ const {
   acceptedSignaturesFor,
 } = require('./reviewBaseline')
 const {
+  serializeReviewState,
+  restoreReviewState,
+} = require('./reviewState')
+const {
   splitLines,
   computeHunks,
   hunkSignature,
@@ -218,6 +222,7 @@ class ChatViewProvider {
     this.pendingToolUses = new Map()
     this.acceptedHunks = new Set()
     this.acceptedBaselines = new Map()
+    this.reviewStateWritePending = false
     this.snapshotCache = new Map()
     this.changeLensEmitter = new vscode.EventEmitter()
     this.changeLensEvent = this.changeLensEmitter.event
@@ -1346,6 +1351,57 @@ class ChatViewProvider {
     this.fireChangeLenses()
   }
 
+  /** Workspace-storage key holding one session's accepted review state. */
+  reviewStateStorageKey(sessionId) {
+    return `foolcode.reviewState.${sessionId}`
+  }
+
+  /**
+   * Persist which files/hunks of the current session were accepted. Stored per
+   * session so resuming a conversation does not bring accepted work back for
+   * review. Baseline content is kept (up to a cap) so the diff stays exact.
+   */
+  persistReviewState() {
+    // Coalesce synchronous batches (acceptAllChanges accepts file by file):
+    // one write with the final state avoids an out-of-order write race.
+    if (!this.sessionId || this.reviewStateWritePending) return
+    this.reviewStateWritePending = true
+    queueMicrotask(() => {
+      this.reviewStateWritePending = false
+      const sessionId = this.sessionId
+      if (!sessionId) return
+      const value = serializeReviewState(
+        this.acceptedHunks,
+        this.acceptedBaselines,
+      )
+      const empty =
+        value.acceptedHunks.length === 0 && value.acceptedFiles.length === 0
+      void this.context.workspaceState.update(
+        this.reviewStateStorageKey(sessionId),
+        empty ? undefined : value,
+      )
+    })
+  }
+
+  /**
+   * Replace the in-memory review state with what was persisted for this
+   * session. Runs on resume, after the state was rebuilt from the transcript.
+   */
+  loadReviewState(sessionId) {
+    this.clearReviewState()
+    if (!sessionId) return
+    const stored = this.context.workspaceState.get(
+      this.reviewStateStorageKey(sessionId),
+    )
+    if (!stored) return
+    const restored = restoreReviewState(stored, filePath =>
+      fs.readFileSync(filePath, 'utf8'),
+    )
+    this.acceptedHunks = restored.acceptedHunks
+    this.acceptedBaselines = restored.acceptedBaselines
+    this.fireChangeLenses()
+  }
+
   postChanges() {
     this.post(
       { type: 'changes', files: summarizeChanges(this.changes) },
@@ -1430,6 +1486,7 @@ class ChatViewProvider {
       this.acceptedBaselines.delete(baselineKey(absolute))
     }
     this.clearAcceptedHunksFor(absolute)
+    this.persistReviewState()
   }
 
   /** Drop the per-hunk acceptances recorded for one file. */
@@ -1573,6 +1630,7 @@ class ChatViewProvider {
   acceptHunk(filePath, signature) {
     const absolute = path.normalize(filePath)
     this.acceptedHunks.add(`${absolute}:${signature}`)
+    this.persistReviewState()
     this.fireChangeLenses()
     // The accepted hunk is now part of the baseline, so an open diff has to
     // re-read it (otherwise the lines stay highlighted as changed).
@@ -1659,6 +1717,7 @@ class ChatViewProvider {
     if (remaining.length === 0) {
       this.changes.delete(key)
       this.clearAcceptedHunksFor(absolute)
+      this.persistReviewState()
     } else {
       const entry = this.changes.get(key)
       if (entry) {
@@ -1839,6 +1898,7 @@ class ChatViewProvider {
       }
     }
 
+    this.persistReviewState()
     this.postChanges()
 
     if (failures.length === 0) {
@@ -1970,6 +2030,10 @@ class ChatViewProvider {
       }
       if (result.ok) {
         deleted++
+        void this.context.workspaceState.update(
+          this.reviewStateStorageKey(item.session.sessionId),
+          undefined,
+        )
         this.output.appendLine(`Deleted session ${item.session.sessionId}`)
       } else {
         failures.push({
@@ -2058,8 +2122,13 @@ class ChatViewProvider {
     this.sessionId = info.sessionId
     this.resumeTarget = info.filePath
     this.sessionSwitch = this.resetSessionState()
+    // Restore which files/hunks were already accepted in this session, then
+    // rebuild the tracker. Without this, every resume brought accepted work
+    // back as pending and the transcript's tool-input line counts disagreed
+    // with the file on disk.
+    this.loadReviewState(info.sessionId)
     this.changes = trackTranscriptItems(items)
-    this.clearReviewState()
+    this.recountChangesFromDisk()
     this.history = [
       {
         type: 'systemNote',
