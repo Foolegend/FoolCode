@@ -1,6 +1,4 @@
 
-import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
-
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -254,11 +252,8 @@ export async function* handleStopHooks(
 
       // Send notification about errors (shown in verbose/transcript mode via ctrl+o)
       if (hookErrors.length > 0) {
-        const expandShortcut = getShortcutDisplay(
-          'app:toggleTranscript',
-          'Global',
-          'ctrl+o',
-        )
+        // Headless: there is no transcript toggle to look up a binding for.
+        const expandShortcut = 'ctrl+o'
         toolUseContext.addNotification?.({
           key: 'stop-hook-error',
           text: `Stop hook error occurred \u00b7 ${expandShortcut} to see`,

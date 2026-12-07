@@ -3,7 +3,6 @@ import chalk from 'chalk'
 import { markPostCompaction } from 'src/bootstrap/state.js'
 import { getSystemPrompt } from '../../constants/prompts.js'
 import { getSystemContext, getUserContext } from '../../context.js'
-import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 
 import {
   type CompactionResult,
@@ -225,11 +224,8 @@ function buildDisplayText(
   userDisplayMessage?: string,
 ): string {
   const upgradeMessage = getUpgradeMessage('tip')
-  const expandShortcut = getShortcutDisplay(
-    'app:toggleTranscript',
-    'Global',
-    'ctrl+o',
-  )
+  // Headless: there is no transcript toggle to look up a binding for.
+  const expandShortcut = 'ctrl+o'
   const dimmed = [
     ...(context.options.verbose
       ? []

@@ -72,7 +72,7 @@ export type {
   WebSearchProgress,
 }
 
-import type { SpinnerMode } from './components/Spinner.js'
+import type { SpinnerMode } from './types/spinner.js'
 import type { QuerySource } from './constants/querySource.js'
 import type { SDKStatus } from './entrypoints/agentSdkTypes.js'
 import type { AppState } from './state/AppState.js'
@@ -712,6 +712,7 @@ type DefaultableToolKeys =
   | 'checkPermissions'
   | 'toAutoClassifierInput'
   | 'userFacingName'
+  | 'renderToolUseMessage'
 
 /**
  * Tool definition accepted by `buildTool`. Same shape as `Tool` but with the
@@ -753,6 +754,7 @@ type BuiltTool<D> = Omit<D, DefaultableToolKeys> & {
  * - `checkPermissions` → `{ behavior: 'allow', updatedInput }` (defer to general permission system)
  * - `toAutoClassifierInput` → `''` (skip classifier — security-relevant tools must override)
  * - `userFacingName` → `name`
+ * - `renderToolUseMessage` → `null` (headless: nothing renders the tool use)
  */
 const TOOL_DEFAULTS = {
   isEnabled: () => true,
@@ -766,6 +768,7 @@ const TOOL_DEFAULTS = {
     Promise.resolve({ behavior: 'allow', updatedInput: input }),
   toAutoClassifierInput: (_input?: unknown) => '',
   userFacingName: (_input?: unknown) => '',
+  renderToolUseMessage: () => null,
 }
 
 // The defaults type is the ACTUAL shape of TOOL_DEFAULTS (optional params so
