@@ -11,6 +11,7 @@ const assert = require('node:assert')
 
 const {
   countLines,
+  deleteTargetsFromCommand,
   trackToolUse,
   trackAssistantMessage,
   trackPendingToolUses,
@@ -159,6 +160,84 @@ test('replayed transcripts count edits that have successful results', () => {
     { type: 'event', event: resultMessage(true) },
   ])
   assert.deepStrictEqual(summarizeChanges(denied), [])
+})
+
+test('delete commands yield their path arguments', () => {
+  assert.deepStrictEqual(deleteTargetsFromCommand('rm -rf src/buddy'), [
+    'src/buddy',
+  ])
+  assert.deepStrictEqual(
+    deleteTargetsFromCommand('git rm -r src/a.ts "src/b b.ts"'),
+    ['src/a.ts', 'src/b b.ts'],
+  )
+  assert.deepStrictEqual(deleteTargetsFromCommand('del /s /q dist'), ['dist'])
+  assert.deepStrictEqual(
+    deleteTargetsFromCommand('Remove-Item -Recurse -Path src/old'),
+    ['src/old'],
+  )
+  assert.deepStrictEqual(deleteTargetsFromCommand('rm src/*.ts'), ['src/*.ts'])
+})
+
+test('non-delete commands and unresolvable arguments are ignored', () => {
+  assert.deepStrictEqual(deleteTargetsFromCommand('ls -la src'), [])
+  assert.deepStrictEqual(deleteTargetsFromCommand('git status'), [])
+  assert.deepStrictEqual(deleteTargetsFromCommand('npm run rm-check'), [])
+  assert.deepStrictEqual(deleteTargetsFromCommand('rm -rf $(cat list)'), [])
+  assert.deepStrictEqual(deleteTargetsFromCommand('rm a.ts && rm b.ts'), [
+    'a.ts',
+    'b.ts',
+  ])
+})
+
+const bashMessage = {
+  type: 'assistant',
+  message: {
+    content: [
+      {
+        type: 'tool_use',
+        id: 'b1',
+        name: 'Bash',
+        input: { command: 'rm -r src/buddy' },
+      },
+    ],
+  },
+}
+
+const bashResult = isError => ({
+  type: 'user',
+  message: {
+    content: [{ type: 'tool_result', tool_use_id: 'b1', is_error: isError }],
+  },
+})
+
+test('Bash deletions are collected only after a successful tool result', () => {
+  const pending = new Map()
+  const changes = new Map()
+  const deletions = new Set()
+
+  trackPendingToolUses(pending, bashMessage)
+  assert.strictEqual(pending.size, 1)
+
+  commitToolResults(changes, pending, bashResult(true), deletions)
+  assert.deepStrictEqual([...deletions], [])
+
+  trackPendingToolUses(pending, bashMessage)
+  commitToolResults(changes, pending, bashResult(false), deletions)
+  assert.deepStrictEqual([...deletions], ['src/buddy'])
+  // A deletion is not an edit: the tracker leaves the file list alone.
+  assert.deepStrictEqual(summarizeChanges(changes), [])
+})
+
+test('replayed transcripts collect deletions too', () => {
+  const deletions = new Set()
+  trackTranscriptItems(
+    [
+      { type: 'event', event: bashMessage },
+      { type: 'event', event: bashResult(false) },
+    ],
+    deletions,
+  )
+  assert.deepStrictEqual([...deletions], ['src/buddy'])
 })
 
 try {

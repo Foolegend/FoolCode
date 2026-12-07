@@ -4,6 +4,7 @@ const vscode = require('vscode')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { execFileSync } = require('node:child_process')
 
 const { FoolCodeSession } = require('./foolcodeSession')
 const { IdeServer } = require('./ideServer')
@@ -26,6 +27,7 @@ const {
   loadTranscriptItems,
 } = require('./sessionHistory')
 const {
+  countLines,
   trackPendingToolUses,
   commitToolResults,
   trackTranscriptItems,
@@ -67,6 +69,18 @@ const ALLOWED_IMAGE_TYPES = new Set([
   'image/gif',
   'image/webp',
 ])
+
+/** True when `child` is `parent` itself or lives inside it. */
+function isUnder(child, parent) {
+  const relative = path.relative(parent, child)
+  return (
+    relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+  )
+}
+
+function isGlobPattern(value) {
+  return /[*?[\]]/.test(String(value || ''))
+}
 
 function normalizeImages(images) {
   if (!Array.isArray(images)) return []
@@ -224,8 +238,10 @@ class ChatViewProvider {
     this.history = []
     this.changes = new Map()
     this.pendingToolUses = new Map()
+    this.deleteTargets = new Set()
     this.acceptedHunks = new Set()
     this.acceptedBaselines = new Map()
+    this.acceptedDeletions = new Set()
     this.reviewStateWritePending = false
     this.snapshotCache = new Map()
     this.changeLensEmitter = new vscode.EventEmitter()
@@ -477,7 +493,7 @@ class ChatViewProvider {
     surface.post({ type: 'replay', items: this.history })
     surface.post({
       type: 'changes',
-      files: summarizeChanges(this.changes),
+      files: this.changesForWebview(),
     })
     if (this.commandsPayload) {
       surface.post({ type: 'commands', ...this.commandsPayload })
@@ -967,10 +983,15 @@ class ChatViewProvider {
       }
       default:
         if (message.type === 'user') {
-          commitToolResults(this.changes, this.pendingToolUses, message)
+          commitToolResults(
+            this.changes,
+            this.pendingToolUses,
+            message,
+            this.deleteTargets,
+          )
           this.pruneAcceptedChanges()
           this.post(
-            { type: 'changes', files: summarizeChanges(this.changes) },
+            { type: 'changes', files: this.changesForWebview() },
             false,
           )
         }
@@ -1182,14 +1203,15 @@ class ChatViewProvider {
         const items = loadTranscriptItems(transcript, {
           limit: HISTORY_LIMIT - 1,
         })
-        this.changes = trackTranscriptItems(items)
+        this.deleteTargets = new Set()
+        this.changes = trackTranscriptItems(items, this.deleteTargets)
         // The transcript counts every edit the session ever made. Drop the
         // files whose current content matches the baseline the user already
         // accepted, and recount the rest against that baseline, so accepted
         // work does not come back for review after a provider switch.
         this.recountChangesFromDisk()
         this.post(
-          { type: 'changes', files: summarizeChanges(this.changes) },
+          { type: 'changes', files: this.changesForWebview() },
           false,
         )
       } catch (error) {
@@ -1405,6 +1427,7 @@ class ChatViewProvider {
     this.session = undefined
     this.stderrTail = []
     this.pendingToolUses = new Map()
+    this.deleteTargets = new Set()
     this.previewedToolIds.clear()
     this.commandsPayload = null
     return closing
@@ -1416,6 +1439,7 @@ class ChatViewProvider {
     this.sessionSwitch = this.resetSessionState()
     this.history = []
     this.changes = new Map()
+    this.deleteTargets = new Set()
     this.clearReviewState()
     this.post({ type: 'reset' }, false)
     this.post({ type: 'changes', files: [] }, false)
@@ -1430,6 +1454,7 @@ class ChatViewProvider {
   clearReviewState() {
     this.acceptedHunks.clear()
     this.acceptedBaselines.clear()
+    this.acceptedDeletions.clear()
     this.snapshotCache.clear()
     this.fireChangeLenses()
   }
@@ -1456,9 +1481,12 @@ class ChatViewProvider {
       const value = serializeReviewState(
         this.acceptedHunks,
         this.acceptedBaselines,
+        this.acceptedDeletions,
       )
       const empty =
-        value.acceptedHunks.length === 0 && value.acceptedFiles.length === 0
+        value.acceptedHunks.length === 0 &&
+        value.acceptedFiles.length === 0 &&
+        value.acceptedDeletions.length === 0
       void this.context.workspaceState.update(
         this.reviewStateStorageKey(sessionId),
         empty ? undefined : value,
@@ -1482,15 +1510,175 @@ class ChatViewProvider {
     )
     this.acceptedHunks = restored.acceptedHunks
     this.acceptedBaselines = restored.acceptedBaselines
+    this.acceptedDeletions = restored.acceptedDeletions
     this.fireChangeLenses()
   }
 
   postChanges() {
     this.post(
-      { type: 'changes', files: summarizeChanges(this.changes) },
+      { type: 'changes', files: this.changesForWebview() },
       false,
     )
     this.fireChangeLenses()
+  }
+
+  /**
+   * The changed-files list as the webview sees it.
+   *
+   * Deletions are resolved here: the tracker only knows which paths a Bash
+   * command may have removed, and a file that disappeared after being edited
+   * has to be reported as deleted instead of as a stale edit.
+   */
+  changesForWebview() {
+    this.resolveDeletions()
+    return summarizeChanges(this.changes)
+  }
+
+  /** Mark tracked files that are gone, and expand pending delete targets. */
+  resolveDeletions() {
+    const cwd = this.sessionCwd()
+    for (const [key, entry] of [...this.changes.entries()]) {
+      const absolute = this.changeAbsolutePath(key, cwd)
+      if (fs.existsSync(absolute)) {
+        if (entry.deleted) entry.deleted = false
+        continue
+      }
+      if (this.acceptedDeletions.has(baselineKey(absolute))) {
+        this.changes.delete(key)
+        continue
+      }
+      // Counting the removed lines reads git, so only do it once per deletion.
+      if (!entry.deleted) this.markDeleted(entry, absolute)
+    }
+
+    if (this.deleteTargets.size === 0) return
+    const targets = [...this.deleteTargets]
+    this.deleteTargets.clear()
+    for (const target of targets) {
+      const absolute = this.changeAbsolutePath(target, cwd)
+      // git knows the tracked files under a path that is already gone; the
+      // tracker knows the ones this session created. Anything else (temp
+      // files, build output) would only add noise to the review list.
+      const candidates = new Set(this.gitTrackedPaths(target, cwd))
+      if (!isGlobPattern(target)) {
+        if (this.findChangeKey(absolute)) candidates.add(absolute)
+        for (const key of this.changes.keys()) {
+          const tracked = this.changeAbsolutePath(key, cwd)
+          if (isUnder(tracked, absolute)) candidates.add(tracked)
+        }
+      }
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) continue
+        if (this.acceptedDeletions.has(baselineKey(candidate))) continue
+        this.addDeletedEntry(candidate)
+      }
+    }
+  }
+
+  /** Tracked paths matching a pathspec (index and HEAD), as absolute paths. */
+  gitTrackedPaths(target, cwd) {
+    let root
+    try {
+      root = execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim()
+    } catch {
+      return []
+    }
+    const absolute = this.changeAbsolutePath(target, cwd)
+    const relative = path.relative(root, absolute)
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+      return []
+    }
+    const pathspec = relative.split(path.sep).join('/')
+    const paths = new Set()
+    for (const args of [
+      ['ls-files', '-z', '--full-name', '--', pathspec],
+      ['ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', pathspec],
+    ]) {
+      try {
+        const out = execFileSync('git', ['-C', root, ...args], {
+          encoding: 'utf8',
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'ignore'],
+          maxBuffer: 64 * 1024 * 1024,
+        })
+        for (const entry of out.split('\0')) {
+          if (entry) paths.add(path.resolve(root, entry))
+        }
+      } catch {
+        // Unknown pathspec or a repo without HEAD: nothing to add.
+      }
+    }
+    return [...paths]
+  }
+
+  /** Show a file that no longer exists as a deletion. */
+  markDeleted(entry, absolute) {
+    entry.deleted = true
+    entry.added = 0
+    entry.removed = this.baselineLineCount(absolute)
+  }
+
+  addDeletedEntry(absolute) {
+    const key = this.findChangeKey(absolute) || absolute
+    const existing = this.changes.get(key)
+    if (existing && existing.deleted) return
+    const entry = existing || {
+      path: key,
+      added: 0,
+      removed: 0,
+      edits: 0,
+    }
+    this.markDeleted(entry, absolute)
+    this.changes.set(key, entry)
+  }
+
+  /** Lines the file had before this session touched it. */
+  baselineLineCount(absolute) {
+    let content
+    try {
+      const base = this.diffBase(absolute)
+      content = base ? base.content : undefined
+    } catch {
+      content = undefined
+    }
+    if (content === undefined && this.ideHost) {
+      try {
+        content = this.ideHost.readGitHeadContent(absolute)
+      } catch {
+        content = undefined
+      }
+    }
+    return countLines(content || '')
+  }
+
+  /**
+   * Bring a deleted file back from git HEAD. Used when the session never
+   * edited the file, so it has no file-history backup to restore from.
+   */
+  restoreFromGitHead(absolute) {
+    if (!this.ideHost || fs.existsSync(absolute)) return false
+    let content
+    try {
+      content = this.ideHost.readGitHeadContent(absolute)
+    } catch {
+      return false
+    }
+    // Empty means "not tracked at HEAD": there is nothing to restore.
+    if (typeof content !== 'string' || content === '') return false
+    try {
+      fs.mkdirSync(path.dirname(absolute), { recursive: true })
+      fs.writeFileSync(absolute, content)
+      return true
+    } catch (error) {
+      this.output.appendLine(
+        `Could not restore ${absolute} from git HEAD: ${error}`,
+      )
+      return false
+    }
   }
 
   /**
@@ -1560,13 +1748,21 @@ class ChatViewProvider {
    */
   acceptFileBaseline(key) {
     const absolute = this.changeAbsolutePath(key, this.sessionCwd())
-    try {
-      this.acceptedBaselines.set(
-        baselineKey(absolute),
-        fs.readFileSync(absolute, 'utf8'),
-      )
-    } catch {
+    const entry = this.changes.get(key)
+    if ((entry && entry.deleted) || !fs.existsSync(absolute)) {
+      // Accepting a deletion keeps the file gone; remember it so replaying the
+      // transcript does not bring it back for review.
+      this.acceptedDeletions.add(baselineKey(absolute))
       this.acceptedBaselines.delete(baselineKey(absolute))
+    } else {
+      try {
+        this.acceptedBaselines.set(
+          baselineKey(absolute),
+          fs.readFileSync(absolute, 'utf8'),
+        )
+      } catch {
+        this.acceptedBaselines.delete(baselineKey(absolute))
+      }
     }
     this.clearAcceptedHunksFor(absolute)
     this.persistReviewState()
@@ -1824,6 +2020,10 @@ class ChatViewProvider {
     const cwd = this.sessionCwd()
     for (const [key] of [...this.changes.entries()]) {
       const absolute = this.changeAbsolutePath(key, cwd)
+      if (this.acceptedDeletions.has(baselineKey(absolute))) {
+        this.changes.delete(key)
+        continue
+      }
       const accepted = this.acceptedBaselines.get(baselineKey(absolute))
       if (accepted === undefined) continue
       try {
@@ -1853,7 +2053,13 @@ class ChatViewProvider {
       try {
         current = fs.readFileSync(absolute, 'utf8')
       } catch {
-        this.changes.delete(key)
+        // The file is gone: keep it in the list as a deletion unless the user
+        // already accepted that deletion.
+        if (this.acceptedDeletions.has(baselineKey(absolute))) {
+          this.changes.delete(key)
+        } else {
+          this.markDeleted(entry, absolute)
+        }
         continue
       }
       const hunks = computeHunks(base.content, current)
@@ -1969,15 +2175,26 @@ class ChatViewProvider {
         filePaths: pending,
       })
       for (const { filePath, result } of results) {
+        const absolute = this.changeAbsolutePath(filePath, cwd)
         if (result.ok) {
           restored += 1
           this.changes.delete(filePath)
+          this.acceptedDeletions.delete(baselineKey(absolute))
           this.output.appendLine(
             `Restored ${filePath}${result.deleted ? ' (deleted)' : ''}`,
           )
-        } else {
-          failures.push({ filePath, result })
+          continue
         }
+        // A file this session never edited has no file-history backup, so a
+        // deletion can only be undone from git HEAD.
+        if (result.reason === 'no-snapshot' && this.restoreFromGitHead(absolute)) {
+          restored += 1
+          this.changes.delete(filePath)
+          this.acceptedDeletions.delete(baselineKey(absolute))
+          this.output.appendLine(`Restored ${filePath} (git HEAD)`)
+          continue
+        }
+        failures.push({ filePath, result })
       }
     }
 
@@ -2210,7 +2427,8 @@ class ChatViewProvider {
     // back as pending and the transcript's tool-input line counts disagreed
     // with the file on disk.
     this.loadReviewState(info.sessionId)
-    this.changes = trackTranscriptItems(items)
+    this.deleteTargets = new Set()
+    this.changes = trackTranscriptItems(items, this.deleteTargets)
     this.recountChangesFromDisk()
     this.history = [
       {
@@ -2224,7 +2442,7 @@ class ChatViewProvider {
     this.post({ type: 'reset' }, false)
     this.post({ type: 'replay', items: this.history }, false)
     this.post(
-      { type: 'changes', files: summarizeChanges(this.changes) },
+      { type: 'changes', files: this.changesForWebview() },
       false,
     )
     this.postConfig()

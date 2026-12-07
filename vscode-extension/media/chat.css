@@ -1095,6 +1095,21 @@ textarea:focus-visible {
   color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39);
 }
 
+.change-deleted {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 0.85em;
+  color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39);
+  background: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39)
+    20%;
+}
+
+.change-row-deleted .change-path {
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+
 /* ---------------------------------------------------------------- composer */
 
 #composer {

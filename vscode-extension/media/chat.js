@@ -1516,12 +1516,12 @@
 
     for (const file of list) {
       const row = document.createElement('div')
-      row.className = 'change-row'
+      row.className = file.deleted ? 'change-row change-row-deleted' : 'change-row'
 
       const open = document.createElement('button')
       open.type = 'button'
       open.className = 'change-file'
-      open.title = file.path
+      open.title = file.deleted ? `${file.path}（已删除）` : file.path
 
       const name = document.createElement('span')
       name.className = 'change-path'
@@ -1539,6 +1539,12 @@
       stats.appendChild(minus)
 
       open.appendChild(name)
+      if (file.deleted) {
+        const badge = document.createElement('span')
+        badge.className = 'change-deleted'
+        badge.textContent = '已删除'
+        open.appendChild(badge)
+      }
       open.appendChild(stats)
       open.addEventListener('click', () => {
         post({ type: 'openChangeDiff', path: file.path })

@@ -29,8 +29,13 @@ function contentHash(content) {
 /**
  * @param {Set<string>} acceptedHunks `<absolute path>:<signature>` entries.
  * @param {Map<string, string>} acceptedBaselines baseline key -> content.
+ * @param {Set<string>} acceptedDeletions baseline keys whose deletion was accepted.
  */
-function serializeReviewState(acceptedHunks, acceptedBaselines) {
+function serializeReviewState(
+  acceptedHunks,
+  acceptedBaselines,
+  acceptedDeletions,
+) {
   const acceptedFiles = []
   for (const [key, content] of acceptedBaselines || []) {
     if (typeof content !== 'string') continue
@@ -42,6 +47,7 @@ function serializeReviewState(acceptedHunks, acceptedBaselines) {
     version: VERSION,
     acceptedHunks: [...(acceptedHunks || [])],
     acceptedFiles,
+    acceptedDeletions: [...(acceptedDeletions || [])],
   }
 }
 
@@ -50,13 +56,14 @@ function serializeReviewState(acceptedHunks, acceptedBaselines) {
  *
  * @param {unknown} stored
  * @param {(filePath: string) => string} readFile Reads a baseline key.
- * @returns {{acceptedHunks: Set<string>, acceptedBaselines: Map<string, string>}}
+ * @returns {{acceptedHunks: Set<string>, acceptedBaselines: Map<string, string>, acceptedDeletions: Set<string>}}
  */
 function restoreReviewState(stored, readFile) {
   const acceptedHunks = new Set()
   const acceptedBaselines = new Map()
+  const acceptedDeletions = new Set()
   if (!stored || stored.version !== VERSION) {
-    return { acceptedHunks, acceptedBaselines }
+    return { acceptedHunks, acceptedBaselines, acceptedDeletions }
   }
 
   for (const entry of Array.isArray(stored.acceptedHunks) ? stored.acceptedHunks : []) {
@@ -86,7 +93,13 @@ function restoreReviewState(stored, readFile) {
     }
   }
 
-  return { acceptedHunks, acceptedBaselines }
+  for (const key of Array.isArray(stored.acceptedDeletions)
+    ? stored.acceptedDeletions
+    : []) {
+    if (typeof key === 'string' && key) acceptedDeletions.add(key)
+  }
+
+  return { acceptedHunks, acceptedBaselines, acceptedDeletions }
 }
 
 module.exports = {

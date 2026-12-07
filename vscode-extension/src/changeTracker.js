@@ -27,6 +27,157 @@ function filePathFromInput(input) {
 
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 
+// Bash is tracked too: deletions happen there, and a deleted file has to show
+// up in the changed-files list just like an edited one.
+const TRACKED_TOOLS = new Set([...EDIT_TOOLS, 'Bash'])
+
+// Commands whose non-flag arguments are paths that may disappear. `rm` is the
+// POSIX spelling; the rest are the Windows cmd and PowerShell ones.
+const DELETE_COMMANDS = new Set(['rm', 'del', 'erase', 'rd', 'rmdir'])
+const WINDOWS_DELETE_COMMANDS = new Set(['del', 'erase', 'rd', 'rmdir'])
+const POWERSHELL_DELETE_COMMANDS = new Set(['remove-item', 'ri'])
+
+/** Split on ; && || | and newlines, ignoring separators inside quotes. */
+function splitCommandSegments(command) {
+  const segments = []
+  let current = ''
+  let quote = ''
+  for (let index = 0; index < command.length; index++) {
+    const char = command[index]
+    if (quote) {
+      current += char
+      if (char === quote) quote = ''
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      current += char
+      continue
+    }
+    const isSeparator =
+      char === ';' ||
+      char === '\n' ||
+      char === '|' ||
+      (char === '&' && command[index + 1] === '&')
+    if (isSeparator) {
+      if (char === '&') index++
+      segments.push(current)
+      current = ''
+      continue
+    }
+    current += char
+  }
+  segments.push(current)
+  return segments
+}
+
+/** Split one segment into words, honouring quotes and escaped spaces. */
+function tokenizeSegment(segment) {
+  const tokens = []
+  let current = ''
+  let started = false
+  let quote = ''
+  for (let index = 0; index < segment.length; index++) {
+    const char = segment[index]
+    if (quote) {
+      if (char === quote) {
+        quote = ''
+        continue
+      }
+      current += char
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      started = true
+      continue
+    }
+    if (char === '\\' && /[\s"']/.test(segment[index + 1] || '')) {
+      current += segment[++index]
+      started = true
+      continue
+    }
+    if (/\s/.test(char)) {
+      if (started) {
+        tokens.push(current)
+        current = ''
+        started = false
+      }
+      continue
+    }
+    current += char
+    started = true
+  }
+  if (started) tokens.push(current)
+  return tokens
+}
+
+function commandName(token) {
+  return String(token || '')
+    .split(/[\\/]/)
+    .pop()
+    .toLowerCase()
+    .replace(/\.(exe|cmd|bat|ps1)$/, '')
+}
+
+/**
+ * Paths a shell command may delete. Directories and globs are kept as written:
+ * the caller expands them against git and the already-tracked files, because
+ * by the time the tool result arrives the directory is gone.
+ */
+function deleteTargetsFromCommand(command) {
+  const targets = new Set()
+  for (const segment of splitCommandSegments(String(command || ''))) {
+    // Command substitutions and backticks hide the real paths.
+    if (/\$\(|`/.test(segment)) continue
+    const tokens = tokenizeSegment(segment)
+    let index = 0
+    // Skip leading VAR=value assignments.
+    while (
+      index < tokens.length &&
+      /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[index])
+    ) {
+      index++
+    }
+    const head = commandName(tokens[index])
+    let rest
+    let windows = false
+    if (head === 'git') {
+      if (commandName(tokens[index + 1]) !== 'rm') continue
+      rest = tokens.slice(index + 2)
+    } else if (DELETE_COMMANDS.has(head)) {
+      windows = WINDOWS_DELETE_COMMANDS.has(head)
+      rest = tokens.slice(index + 1)
+    } else if (POWERSHELL_DELETE_COMMANDS.has(head)) {
+      rest = tokens.slice(index + 1)
+    } else {
+      continue
+    }
+
+    const add = token => {
+      if (!token || token === '--') return
+      // cmd flags (/s /q); POSIX `rm` paths may legitimately start with `/`.
+      if (windows && token.startsWith('/')) return
+      // Redirections and substitutions we cannot resolve.
+      if (/[<>$`]/.test(token)) return
+      targets.add(token)
+    }
+
+    for (let position = 0; position < rest.length; position++) {
+      const token = rest[position]
+      if (token.startsWith('-')) {
+        // PowerShell's -Path takes the path as its value.
+        if (/^-path$/i.test(token) && position + 1 < rest.length) {
+          add(rest[++position])
+        }
+        continue
+      }
+      add(token)
+    }
+  }
+  return [...targets]
+}
+
 function addChange(changes, filePath, added, removed) {
   if (!filePath) return
   const entry = changes.get(filePath) || {
@@ -41,9 +192,22 @@ function addChange(changes, filePath, added, removed) {
   changes.set(filePath, entry)
 }
 
-/** Record one tool_use call. Unknown tools are ignored. */
-function trackToolUse(changes, name, input) {
+/**
+ * Record one tool_use call. Unknown tools are ignored.
+ *
+ * `deletions` is an optional Set that collects the paths a Bash command may
+ * delete; the caller resolves them against the filesystem.
+ */
+function trackToolUse(changes, name, input, deletions) {
   if (!changes || !input || typeof input !== 'object') return changes
+
+  if (name === 'Bash') {
+    if (!deletions) return changes
+    for (const target of deleteTargetsFromCommand(input.command)) {
+      deletions.add(target)
+    }
+    return changes
+  }
 
   if (name === 'Edit') {
     const filePath = filePathFromInput(input)
@@ -116,7 +280,7 @@ function trackPendingToolUses(pending, message) {
       block &&
       block.type === 'tool_use' &&
       block.id &&
-      EDIT_TOOLS.has(block.name)
+      TRACKED_TOOLS.has(block.name)
     ) {
       pending.set(block.id, { name: block.name, input: block.input })
     }
@@ -125,7 +289,7 @@ function trackPendingToolUses(pending, message) {
 }
 
 /** Commit finished edit calls whose tool_result arrived without an error. */
-function commitToolResults(changes, pending, message) {
+function commitToolResults(changes, pending, message, deletions) {
   if (!changes || !pending || !message) return changes
   const content =
     message.message && Array.isArray(message.message.content)
@@ -137,7 +301,7 @@ function commitToolResults(changes, pending, message) {
     if (!call) continue
     pending.delete(block.tool_use_id)
     if (block.is_error) continue
-    trackToolUse(changes, call.name, call.input)
+    trackToolUse(changes, call.name, call.input, deletions)
   }
   return changes
 }
@@ -145,8 +309,11 @@ function commitToolResults(changes, pending, message) {
 /**
  * Rebuild the change summary from replay items loaded out of a transcript
  * (the shape produced by sessionHistory.loadTranscriptItems).
+ *
+ * `deletions` is an optional Set that collects the paths Bash commands in the
+ * transcript may have deleted.
  */
-function trackTranscriptItems(items) {
+function trackTranscriptItems(items, deletions) {
   const changes = new Map()
   const pending = new Map()
   for (const item of Array.isArray(items) ? items : []) {
@@ -154,7 +321,7 @@ function trackTranscriptItems(items) {
     if (item.event.type === 'assistant') {
       trackPendingToolUses(pending, item.event)
     } else if (item.event.type === 'user') {
-      commitToolResults(changes, pending, item.event)
+      commitToolResults(changes, pending, item.event, deletions)
     }
   }
   return changes
@@ -167,6 +334,7 @@ function summarizeChanges(changes) {
 
 module.exports = {
   countLines,
+  deleteTargetsFromCommand,
   trackToolUse,
   trackAssistantMessage,
   trackPendingToolUses,

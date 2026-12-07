@@ -72,7 +72,28 @@ test('malformed state restores as empty', () => {
     const restored = restoreReviewState(input, () => '')
     assert.strictEqual(restored.acceptedHunks.size, 0)
     assert.strictEqual(restored.acceptedBaselines.size, 0)
+    assert.strictEqual(restored.acceptedDeletions.size, 0)
   }
+})
+
+test('accepted deletions survive a round trip', () => {
+  const stored = serializeReviewState(
+    new Set(),
+    new Map(),
+    new Set(['/work/gone.ts']),
+  )
+  assert.deepStrictEqual(stored.acceptedDeletions, ['/work/gone.ts'])
+
+  const restored = restoreReviewState(stored, () => '')
+  assert.deepStrictEqual([...restored.acceptedDeletions], ['/work/gone.ts'])
+})
+
+test('state written before deletions were tracked restores without them', () => {
+  const restored = restoreReviewState(
+    { version: 1, acceptedHunks: [], acceptedFiles: [] },
+    () => '',
+  )
+  assert.strictEqual(restored.acceptedDeletions.size, 0)
 })
 
 let failed = 0

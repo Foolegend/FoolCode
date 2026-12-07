@@ -401,16 +401,17 @@ class VSCodeIdeHost {
   async openWorkingTreeDiff(filePath, baselineSource) {
     const absolute = this.resolvePath(filePath)
     if (!absolute) return false
-    if (!fs.existsSync(absolute)) {
-      void vscode.window.showWarningMessage(
-        `FoolCode: 文件不存在: ${absolute}`,
-      )
-      return false
-    }
+    const exists = fs.existsSync(absolute)
 
     const { hasBaseline, content } = resolveBaselineSource(baselineSource)
     const before = hasBaseline ? content : this.readGitHeadContent(absolute)
     if (before === undefined || before.includes('\u0000')) {
+      if (!exists) {
+        void vscode.window.showWarningMessage(
+          `FoolCode: 文件已删除，且没有可用的修改前内容: ${absolute}`,
+        )
+        return false
+      }
       await vscode.window.showTextDocument(vscode.Uri.file(absolute), {
         preview: true,
       })
@@ -429,11 +430,25 @@ class VSCodeIdeHost {
         provider: baselineSource,
       })
     }
-    const label = hasBaseline ? '本次会话的改动' : 'working tree'
+    // A deleted file has no working-tree side, so diff the baseline against an
+    // empty document instead of refusing to open.
+    let rightUri = vscode.Uri.file(absolute)
+    if (!exists) {
+      rightUri = vscode.Uri.from({
+        scheme: PREVIEW_SCHEME,
+        path: `/${randomUUID()}/deleted-${path.basename(absolute)}`,
+      })
+      this.contents.set(rightUri.toString(), '')
+    }
+    const label = !exists
+      ? '已删除'
+      : hasBaseline
+        ? '本次会话的改动'
+        : 'working tree'
     await vscode.commands.executeCommand(
       'vscode.diff',
       leftUri,
-      vscode.Uri.file(absolute),
+      rightUri,
       `FoolCode: ${path.basename(absolute)} (${label})`,
       { preview: true },
     )
