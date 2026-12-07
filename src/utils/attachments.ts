@@ -658,11 +658,6 @@ export type Attachment =
       removedNames: string[]
     }
   | {
-      type: 'companion_intro'
-      name: string
-      species: string
-    }
-  | {
       type: 'bagel_console'
       errorCount: number
       warningCount: number
