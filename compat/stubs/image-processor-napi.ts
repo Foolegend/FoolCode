@@ -8,8 +8,3 @@
 import sharpDefault from 'sharp'
 
 export const sharp = sharpDefault
-export default { sharp: sharpDefault }
-
-export function getNativeModule(): Record<string, unknown> | null {
-  return null
-}

@@ -47,10 +47,10 @@ for (const key of PROJECT_ENV_KEYS) {
   if (value !== undefined) process.env[key] = value;
 }
 
-// The official `anthropic.claude-code` VS Code extension exports these when it
-// launches a terminal; the snapshot reads the FOOL_CODE_* names. Bridge them
+// The official `anthropic.claude-code` VS Code extension exports this when it
+// launches a terminal; the snapshot reads the FOOL_CODE_* name. Bridge it
 // without overriding an explicitly exported FOOL_CODE_* value.
-for (const key of ['SSE_PORT', 'AUTO_CONNECT_IDE'] as const) {
+for (const key of ['SSE_PORT'] as const) {
   const upstream = process.env[`CLAUDE_CODE_${key}`];
   if (upstream !== undefined && process.env[`FOOL_CODE_${key}`] === undefined) {
     process.env[`FOOL_CODE_${key}`] = upstream;
