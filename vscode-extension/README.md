@@ -63,6 +63,9 @@
 - **自包含的 CLI**：VSIX 内置 `bundled/foolcode.js` —— 整个 FoolCode CLI（含
   `compat/preload.ts`）编译成一个文件。不需要源码 checkout，也不需要 `node_modules`；
   Bun 是唯一的运行时依赖。扩展始终运行这个内置 CLI。
+- **内置 ripgrep**：VSIX 还带着 `bundled/vendor/ripgrep/<arch>-<platform>/rg[.exe]`
+  （win32 / darwin / linux × x64 / arm64）。CLI 的 Grep / Glob 工具直接 spawn 这个
+  二进制，缺少它所有搜索都会报 `ENOENT … uv_spawn … rg.exe`。
 - **IDE 集成**，通过内置的 MCP 服务器（`ide`）实现：
   - `mcp__ide__getDiagnostics` 把 VS Code 的语言诊断暴露给智能体；扩展还会追加一小段
     系统提示，告诉模型在编辑之后检查诊断。
@@ -274,7 +277,7 @@ IdeServer (extension host, no dependencies)
 无需构建步骤 —— 扩展就是普通 CommonJS 加一个原生 webview。
 
 ```bash
-# 一键构建：bun install（如需要）+ CLI bundle + VSIX
+# 一键构建：bun install（如需要）+ CLI bundle + ripgrep 二进制 + VSIX
 bun vscode-extension/scripts/package.ts
 
 # 同上，然后装进 VS Code
@@ -282,6 +285,10 @@ bun vscode-extension/scripts/package.ts --install
 
 # 复用已有的 bundled/foolcode.js
 bun vscode-extension/scripts/package.ts --skip-bundle
+
+# 复用已下载的 ripgrep 二进制 / 强制重新下载
+bun vscode-extension/scripts/package.ts --skip-ripgrep
+bun vscode-extension/scripts/package.ts --force-ripgrep
 
 # 包装脚本：package.sh（Unix）/ package.ps1（Windows），或在扩展目录里执行：
 bun run --cwd vscode-extension package
@@ -303,7 +310,10 @@ node vscode-extension/test/ideCli.test.js
 ```
 
 `package.ts` 从 `vscode-extension/package.json` 读取版本号，产出
-`vscode-extension/foolcode-vscode-<version>.vsix` 并打印结果。
+`vscode-extension/foolcode-vscode-<version>.vsix` 并打印结果。打包前它会调用
+`scripts/vendor-ripgrep.ts`，把固定版本（当前 16.0.0）的 ripgrep 二进制下载到
+`bundled/vendor/ripgrep/`，并用上游随资产发布的 `.sha256` 校验；已存在的文件会跳过，
+所以重复打包不会重新下载。
 `npm run bundle` / `scripts/build-bundle.sh` 仍可用于只重新构建 CLI bundle。
 
 测试覆盖：SSE 传输与 MCP 握手、锁文件生命周期、`getDiagnostics`、选区通知、CLI 启动、

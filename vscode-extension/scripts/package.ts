@@ -9,8 +9,9 @@
  * Steps:
  *   1. `bun install` in the repository root when node_modules is missing
  *   2. bundle the FoolCode CLI into vscode-extension/bundled/foolcode.js
- *   3. package the extension as vscode-extension/foolcode-vscode-<version>.vsix
- *   4. optionally install the VSIX into the local VS Code
+ *   3. vendor the ripgrep binaries into vscode-extension/bundled/vendor/ripgrep
+ *   4. package the extension as vscode-extension/foolcode-vscode-<version>.vsix
+ *   5. optionally install the VSIX into the local VS Code
  *
  * Run it with Bun (it uses process.execPath for the build steps).
  */
@@ -28,9 +29,11 @@ if (args.includes('-h') || args.includes('--help')) {
   console.log(`Usage: bun vscode-extension/scripts/package.ts [options]
 
 Options:
-  --install       Install the VSIX into VS Code after building
-  --skip-bundle   Reuse the existing bundled/foolcode.js
-  --help, -h      Show this help
+  --install        Install the VSIX into VS Code after building
+  --skip-bundle    Reuse the existing bundled/foolcode.js
+  --skip-ripgrep   Reuse the already vendored ripgrep binaries
+  --force-ripgrep  Re-download the vendored ripgrep binaries
+  --help, -h       Show this help
 `)
   process.exit(0)
 }
@@ -41,6 +44,8 @@ if (!process.versions.bun) {
 }
 
 const skipBundle = args.includes('--skip-bundle')
+const skipRipgrep = args.includes('--skip-ripgrep')
+const forceRipgrep = args.includes('--force-ripgrep')
 const install = args.includes('--install')
 const started = Date.now()
 
@@ -91,6 +96,23 @@ try {
       repoRoot,
     )
     assertFile(bundlePath, 'Bundled CLI')
+  }
+
+  // The bundled CLI resolves ripgrep as
+  // bundled/vendor/ripgrep/<arch>-<platform>/rg[.exe] (src/utils/ripgrep.ts),
+  // so the VSIX has to carry those binaries or every Grep/Glob call fails
+  // with `ENOENT ... uv_spawn ... rg.exe`.
+  if (skipRipgrep) {
+    console.log('Reusing vendored ripgrep binaries (remove --skip-ripgrep to refresh them)')
+  } else {
+    run(
+      [
+        process.execPath,
+        join(scriptDir, 'vendor-ripgrep.ts'),
+        ...(forceRipgrep ? ['--force'] : []),
+      ],
+      repoRoot,
+    )
   }
 
   const pkg = JSON.parse(
