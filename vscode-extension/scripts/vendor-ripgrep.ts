@@ -10,6 +10,10 @@
  * (and the equivalents for the other platforms). Without them every Grep /
  * Glob call fails with `ENOENT ... uv_spawn ... rg.exe`.
  *
+ * Only x64-win32 and x64-linux are vendored for now. Directories for any
+ * other platform are pruned, so on those hosts Grep/Glob needs a system `rg`
+ * (USE_BUILTIN_RIPGREP=0).
+ *
  * Binaries come from the upstream ripgrep releases, pinned to a version and
  * verified against the `.sha256` file published next to each asset.
  *
@@ -22,6 +26,8 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
@@ -63,32 +69,8 @@ const TARGETS: Target[] = [
     binary: 'rg.exe',
   },
   {
-    dir: 'arm64-win32',
-    triple: 'aarch64-pc-windows-msvc',
-    archive: 'zip',
-    binary: 'rg.exe',
-  },
-  {
-    dir: 'x64-darwin',
-    triple: 'x86_64-apple-darwin',
-    archive: 'tar.gz',
-    binary: 'rg',
-  },
-  {
-    dir: 'arm64-darwin',
-    triple: 'aarch64-apple-darwin',
-    archive: 'tar.gz',
-    binary: 'rg',
-  },
-  {
     dir: 'x64-linux',
     triple: 'x86_64-unknown-linux-musl',
-    archive: 'tar.gz',
-    binary: 'rg',
-  },
-  {
-    dir: 'arm64-linux',
-    triple: 'aarch64-unknown-linux-musl',
     archive: 'tar.gz',
     binary: 'rg',
   },
@@ -196,6 +178,17 @@ function megabytes(bytes: Uint8Array): string {
 try {
   console.log(`Vendoring ripgrep ${RIPGREP_VERSION} into ${vendorRoot}`)
 
+  // Drop platform directories left over from earlier runs so the VSIX only
+  // carries the targets above.
+  mkdirSync(vendorRoot, { recursive: true })
+  const wanted = new Set(TARGETS.map(target => target.dir))
+  for (const entry of readdirSync(vendorRoot, { withFileTypes: true })) {
+    if (entry.isDirectory() && !wanted.has(entry.name)) {
+      rmSync(join(vendorRoot, entry.name), { recursive: true, force: true })
+      console.log(`  pruned  ${entry.name}`)
+    }
+  }
+
   for (const target of TARGETS) {
     const outPath = join(vendorRoot, target.dir, target.binary)
     if (!force && existsSync(outPath) && statSync(outPath).size > 0) {
@@ -232,13 +225,17 @@ try {
     hostDir,
     process.platform === 'win32' ? 'rg.exe' : 'rg',
   )
-  const probe = spawnSync(hostPath, ['--version'], { encoding: 'utf8' })
-  if (probe.status !== 0 || !probe.stdout?.startsWith('ripgrep ')) {
-    throw new Error(
-      `${hostPath} did not run: ${probe.error?.message ?? probe.stderr ?? `exit ${probe.status}`}`,
-    )
+  if (!wanted.has(hostDir)) {
+    console.log(`  host     ${hostDir}: not vendored, skipping probe`)
+  } else {
+    const probe = spawnSync(hostPath, ['--version'], { encoding: 'utf8' })
+    if (probe.status !== 0 || !probe.stdout?.startsWith('ripgrep ')) {
+      throw new Error(
+        `${hostPath} did not run: ${probe.error?.message ?? probe.stderr ?? `exit ${probe.status}`}`,
+      )
+    }
+    console.log(`  host     ${hostDir}: ${probe.stdout.split('\n')[0]}`)
   }
-  console.log(`  host     ${hostDir}: ${probe.stdout.split('\n')[0]}`)
 } catch (error) {
   console.error(
     `\n[vendor-ripgrep] ${error instanceof Error ? error.message : String(error)}`,

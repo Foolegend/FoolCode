@@ -64,8 +64,9 @@
   `compat/preload.ts`）编译成一个文件。不需要源码 checkout，也不需要 `node_modules`；
   Bun 是唯一的运行时依赖。扩展始终运行这个内置 CLI。
 - **内置 ripgrep**：VSIX 还带着 `bundled/vendor/ripgrep/<arch>-<platform>/rg[.exe]`
-  （win32 / darwin / linux × x64 / arm64）。CLI 的 Grep / Glob 工具直接 spawn 这个
-  二进制，缺少它所有搜索都会报 `ENOENT … uv_spawn … rg.exe`。
+  （目前只 vendor `x64-win32` 与 `x64-linux`）。CLI 的 Grep / Glob 工具直接 spawn 这个
+  二进制，缺少它所有搜索都会报 `ENOENT … uv_spawn … rg.exe`；在其它平台上需要系统里有
+  `rg`，并设置 `USE_BUILTIN_RIPGREP=0`。
 - **IDE 集成**，通过内置的 MCP 服务器（`ide`）实现：
   - `mcp__ide__getDiagnostics` 把 VS Code 的语言诊断暴露给智能体；扩展还会追加一小段
     系统提示，告诉模型在编辑之后检查诊断。
@@ -312,8 +313,8 @@ node vscode-extension/test/ideCli.test.js
 `package.ts` 从 `vscode-extension/package.json` 读取版本号，产出
 `vscode-extension/foolcode-vscode-<version>.vsix` 并打印结果。打包前它会调用
 `scripts/vendor-ripgrep.ts`，把固定版本（当前 16.0.0）的 ripgrep 二进制下载到
-`bundled/vendor/ripgrep/`，并用上游随资产发布的 `.sha256` 校验；已存在的文件会跳过，
-所以重复打包不会重新下载。
+`bundled/vendor/ripgrep/`（目前只 `x64-win32` 与 `x64-linux`，其余平台目录会被清理），
+并用上游随资产发布的 `.sha256` 校验；已存在的文件会跳过，所以重复打包不会重新下载。
 `npm run bundle` / `scripts/build-bundle.sh` 仍可用于只重新构建 CLI bundle。
 
 测试覆盖：SSE 传输与 MCP 握手、锁文件生命周期、`getDiagnostics`、选区通知、CLI 启动、
