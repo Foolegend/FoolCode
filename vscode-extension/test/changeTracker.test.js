@@ -11,6 +11,7 @@ const assert = require('node:assert')
 
 const {
   countLines,
+  normalizeToolPath,
   deleteTargetsFromCommand,
   trackToolUse,
   trackAssistantMessage,
@@ -238,6 +239,61 @@ test('replayed transcripts collect deletions too', () => {
     deletions,
   )
   assert.deepStrictEqual([...deletions], ['src/buddy'])
+})
+
+test('normalizeToolPath rewrites MSYS drive paths on win32 only', () => {
+  // Git Bash spells D:\project\x as /d/project/x; Node would look for
+  // <current drive>:\d\project\x and never find the file.
+  assert.strictEqual(
+    normalizeToolPath('/d/project/x.ts', 'win32'),
+    'd:\\project\\x.ts',
+  )
+  assert.strictEqual(normalizeToolPath('/d', 'win32'), 'd:\\')
+  assert.strictEqual(normalizeToolPath('/d/', 'win32'), 'd:\\')
+
+  // Already-Windows spellings, UNC paths and relative paths are untouched.
+  assert.strictEqual(
+    normalizeToolPath('d:\\project\\x.ts', 'win32'),
+    'd:\\project\\x.ts',
+  )
+  assert.strictEqual(normalizeToolPath('d:/project/x.ts', 'win32'), 'd:/project/x.ts')
+  assert.strictEqual(
+    normalizeToolPath('//server/share/x.ts', 'win32'),
+    '//server/share/x.ts',
+  )
+  assert.strictEqual(normalizeToolPath('/repo/a.js', 'win32'), '/repo/a.js')
+  assert.strictEqual(normalizeToolPath('src/a.js', 'win32'), 'src/a.js')
+
+  // POSIX: /d/project/x.ts is a real absolute path, so it must survive.
+  assert.strictEqual(
+    normalizeToolPath('/d/project/x.ts', 'linux'),
+    '/d/project/x.ts',
+  )
+  assert.strictEqual(
+    normalizeToolPath('/d/project/x.ts', 'darwin'),
+    '/d/project/x.ts',
+  )
+  assert.strictEqual(normalizeToolPath(undefined, 'win32'), undefined)
+})
+
+test('two spellings of one Windows path collapse into a single entry', () => {
+  if (process.platform !== 'win32') {
+    console.log('  (skipped: only win32 rewrites MSYS drive paths)')
+    return
+  }
+  const changes = new Map()
+  trackToolUse(changes, 'Write', {
+    file_path: '/d/project/new.ts',
+    content: 'one\ntwo',
+  })
+  trackToolUse(changes, 'Edit', {
+    file_path: 'd:\\project\\new.ts',
+    old_string: 'one',
+    new_string: 'ONE',
+  })
+  assert.deepStrictEqual(summarizeChanges(changes), [
+    { path: 'd:\\project\\new.ts', added: 3, removed: 1, edits: 2 },
+  ])
 })
 
 try {

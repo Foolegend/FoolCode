@@ -25,6 +25,27 @@ function filePathFromInput(input) {
   return ''
 }
 
+/**
+ * Rewrite a path an agent passed in a tool call into something Node can stat.
+ *
+ * Under Git Bash / MSYS a Windows path is spelled `/d/project/x`, which Node
+ * reads as "current drive + \d\project\x" - a directory that does not exist,
+ * so the review list reported a file that is right there as deleted. Only
+ * win32 rewrites it: on POSIX `/d/project/x` is a real absolute path and is
+ * left alone, and `//server/share` stays UNC because the drive letter must be
+ * the only thing between the leading slash and the next separator.
+ *
+ * @param {string} filePath
+ * @param {string} [platform] defaults to the host platform
+ */
+function normalizeToolPath(filePath, platform = process.platform) {
+  if (platform !== 'win32' || typeof filePath !== 'string') return filePath
+  const match = /^\/([A-Za-z])(\/|$)/.exec(filePath)
+  if (!match) return filePath
+  const rest = filePath.slice(2).replace(/\//g, '\\')
+  return `${match[1]}:${rest || '\\'}`
+}
+
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 
 // Bash is tracked too: deletions happen there, and a deleted file has to show
@@ -179,9 +200,12 @@ function deleteTargetsFromCommand(command) {
 }
 
 function addChange(changes, filePath, added, removed) {
-  if (!filePath) return
-  const entry = changes.get(filePath) || {
-    path: filePath,
+  // Key on the normalized path so the same file spelled two ways (`/d/x` and
+  // `d:\x`) accumulates into one entry instead of two.
+  const key = normalizeToolPath(filePath)
+  if (!key) return
+  const entry = changes.get(key) || {
+    path: key,
     added: 0,
     removed: 0,
     edits: 0,
@@ -189,7 +213,7 @@ function addChange(changes, filePath, added, removed) {
   entry.added += Math.max(0, added || 0)
   entry.removed += Math.max(0, removed || 0)
   entry.edits += 1
-  changes.set(filePath, entry)
+  changes.set(key, entry)
 }
 
 /**
@@ -334,6 +358,7 @@ function summarizeChanges(changes) {
 
 module.exports = {
   countLines,
+  normalizeToolPath,
   deleteTargetsFromCommand,
   trackToolUse,
   trackAssistantMessage,

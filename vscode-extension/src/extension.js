@@ -28,6 +28,7 @@ const {
 } = require('./sessionHistory')
 const {
   countLines,
+  normalizeToolPath,
   trackPendingToolUses,
   commitToolResults,
   trackTranscriptItems,
@@ -1530,8 +1531,40 @@ class ChatViewProvider {
    * has to be reported as deleted instead of as a stale edit.
    */
   changesForWebview() {
+    this.mergeChangeKeys()
     this.resolveDeletions()
     return summarizeChanges(this.changes)
+  }
+
+  /**
+   * Fold change keys that describe the same file into one entry.
+   *
+   * A path reaches the tracker spelled one way per tool call, and Git Bash
+   * (`/d/project/x`) and Windows (`d:\project\x`) spellings are the same file.
+   * Keys become the resolved absolute path - what the rest of the review flow
+   * already works with - so the file is listed once instead of once per
+   * spelling.
+   */
+  mergeChangeKeys() {
+    const cwd = this.sessionCwd()
+    const merged = new Map()
+    for (const [key, entry] of [...this.changes]) {
+      const absolute = this.changeAbsolutePath(key, cwd)
+      const mergeKey = baselineKey(absolute)
+      const existing = merged.get(mergeKey)
+      if (!existing) {
+        merged.set(mergeKey, { key: absolute, entry: { ...entry, path: absolute } })
+        continue
+      }
+      existing.entry.added += entry.added || 0
+      existing.entry.removed += entry.removed || 0
+      existing.entry.edits += entry.edits || 0
+    }
+    // Rebuild in place: other code may still hold this Map.
+    this.changes.clear()
+    for (const { key, entry } of merged.values()) {
+      this.changes.set(key, entry)
+    }
   }
 
   /** Mark tracked files that are gone, and expand pending delete targets. */
@@ -1806,9 +1839,12 @@ class ChatViewProvider {
 
   /** Absolute path for a change key (tool inputs may be relative). */
   changeAbsolutePath(filePath, cwd) {
-    return path.isAbsolute(filePath)
-      ? path.normalize(filePath)
-      : path.resolve(cwd || this.sessionCwd(), filePath)
+    // Git Bash spells Windows paths `/d/project/x`, which Node would resolve
+    // to `<current drive>:\d\project\x`; normalize before judging absoluteness.
+    const normalized = normalizeToolPath(filePath)
+    return path.isAbsolute(normalized)
+      ? path.normalize(normalized)
+      : path.resolve(cwd || this.sessionCwd(), normalized)
   }
 
   /** The key in `this.changes` matching an absolute path, if tracked. */
