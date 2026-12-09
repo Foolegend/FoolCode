@@ -2,7 +2,7 @@
   "name": "foolcode-vscode",
   "displayName": "FoolCode",
   "description": "Chat with FoolCode inside VS Code, with a live view of every agent step and tool call.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "foolcode-local",
   "license": "UNLICENSED",
   "private": true,
@@ -212,6 +212,17 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Register this extension as an IDE for FoolCode by writing `~/.fool/ide/<port>.lock`. Disable if you also use the official Claude Code extension and want FoolCode to auto-select only one IDE. Requires reloading the window."
+        },
+        "foolcode.heartbeatSeconds": {
+          "type": "number",
+          "default": 30,
+          "minimum": 0,
+          "markdownDescription": "心跳间隔（秒）。执行长任务时，扩展会定期在聊天面板和状态栏显示「已用时 / 正在做什么 / 多久没新进展」。设为 0 关闭。"
+        },
+        "foolcode.heartbeatToast": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "长任务进行到 2 / 10 / 30 分钟时弹一次通知。默认关闭（状态栏与聊天面板已经会持续显示进度）。"
         }
       }
     }

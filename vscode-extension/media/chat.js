@@ -52,6 +52,7 @@
     info: {},
     models: { groups: [], active: { providerId: '', modelId: '' }, current: '' },
     status: 'idle',
+    heartbeatSummary: '',
     stream: null,
     toolCards: new Map(),
     permissions: new Map(),
@@ -1427,6 +1428,9 @@
 
   function setStatus(status, detail) {
     state.status = status
+    if (status !== 'working' && status !== 'starting') {
+      state.heartbeatSummary = ''
+    }
     dom.statusDot.className = `dot ${status}`
     dom.statusText.textContent = detail || STATUS_LABELS[status] || status
     const working = status === 'working'
@@ -1451,9 +1455,24 @@
     updateComposerHint()
   }
 
+  /**
+   * Heartbeat: the CLI goes quiet while a tool runs, so the extension times
+   * the turn and tells us how long it has been running and what it is doing.
+   */
+  function applyHeartbeat(summary) {
+    if (!summary) return
+    state.heartbeatSummary = String(summary)
+    if (state.status === 'working' || state.status === 'starting') {
+      dom.statusText.textContent = state.heartbeatSummary
+    }
+    updateComposerHint()
+  }
+
   function updateComposerHint() {
     if (state.status === 'working') {
-      dom.hint.textContent = 'FoolCode is working — press Stop to interrupt.'
+      dom.hint.textContent = state.heartbeatSummary
+        ? `FoolCode is working — ${state.heartbeatSummary} — press Stop to interrupt.`
+        : 'FoolCode is working — press Stop to interrupt.'
     } else if (state.status === 'starting') {
       dom.hint.textContent = 'Starting FoolCode…'
     } else if (state.status === 'exited') {
@@ -1953,6 +1972,9 @@
           state.loadingCommands = false
           refreshSlashMenu()
         }
+        break
+      case 'heartbeat':
+        applyHeartbeat(message.summary)
         break
       case 'info':
         state.info = { ...state.info, ...message }

@@ -114,6 +114,22 @@ CLI 会把每次对话持久化到 `~/.fool/projects/<sanitized-cwd>/<session-id
 | `foolcode.includeSelection` | `true` | 把当前编辑器选区附加到发出的消息上。 |
 | `foolcode.showEditDiff` | `true` | 当智能体提出 `Edit` / `Write` 时打开 diff 预览标签页。 |
 | `foolcode.registerAsIde` | `true` | 写入 `~/.fool/ide/<port>.lock`，让 FoolCode CLI 能发现这个扩展作为 IDE。需要重载窗口。 |
+| `foolcode.heartbeatSeconds` | `30` | 心跳间隔（秒）。执行长任务时，扩展会定期在聊天面板和状态栏显示「已用时 / 正在做什么 / 多久没新进展」。设为 `0` 关闭。 |
+| `foolcode.heartbeatToast` | `false` | 长任务进行到 2 / 10 / 30 分钟时弹一次通知。默认关闭。 |
+
+### 长任务心跳
+
+CLI 在工具执行期间不产生任何输出，只在结束时才回一条结果——于是长任务看起来像卡住了。
+扩展自己给这一轮计时，按 `foolcode.heartbeatSeconds` 的节奏把进度推给界面：
+
+- **状态栏**（右下角）：`$(sync~spin) Bash · 已用时 12 分 30 秒`，面板不在前台也能看到。
+- **聊天面板**：状态点旁和输入框下方的提示行同步显示同样的内容。
+- 内容包含：正在跑的工具名、这一轮已用时、以及**距上次新进展多久**（超过 1 分钟才提示，
+  用来区分「在慢慢跑」和「卡住了」）。
+- 面板中途打开或重载时，会立刻补发一次当前快照，所以你回来就能看到已经跑了多久、
+  在干什么，而不是从零开始等。
+
+心跳是纯客户端计时：它不改变 CLI 的行为，也不新增任何 CLI 协议。
 
 首次激活时，如果在该文件、进程环境、扩展会加载的任何 `.env`、或 `settings.json` 的
 `providers` 里都没找到凭据，扩展会往 `providers` 写入一个供应商模板
@@ -299,6 +315,9 @@ node vscode-extension/test/providers.test.js
 
 # 控制请求载荷（set_model / set_permission_mode，不启动 CLI）
 node vscode-extension/test/controlRequests.test.js
+
+# 长任务心跳（计时、工具跟踪、文案）
+node vscode-extension/test/heartbeat.test.js
 
 # SSE MCP 服务器的协议测试（模拟 VS Code 宿主）
 node vscode-extension/test/ideServer.test.js

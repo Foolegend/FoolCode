@@ -36,6 +36,17 @@ const {
 } = require('./changeTracker')
 const { restoreFiles, readBackupContent } = require('./fileRestore')
 const {
+  createHeartbeatState,
+  startTurn,
+  endTurn,
+  noteActivity,
+  toolStarted,
+  toolFinished,
+  toolLabel,
+  snapshot: heartbeatSnapshot,
+  describeSnapshot,
+} = require('./heartbeat')
+const {
   samePath,
   baselineKey,
   resolveBaseline,
@@ -110,6 +121,7 @@ function normalizeImages(images) {
 
 function readConfig() {
   const config = vscode.workspace.getConfiguration('foolcode')
+  const heartbeatSeconds = Number(config.get('heartbeatSeconds'))
   return {
     workingDirectory: String(config.get('workingDirectory') || '').trim(),
     bunPath: String(config.get('bunPath') || 'bun').trim() || 'bun',
@@ -122,6 +134,11 @@ function readConfig() {
     preferredLocation: String(
       config.get('preferredLocation') || 'secondarySidebar',
     ),
+    // Heartbeat cadence while a turn runs. 0 turns it off.
+    heartbeatSeconds: Number.isFinite(heartbeatSeconds)
+      ? heartbeatSeconds
+      : 30,
+    heartbeatToast: config.get('heartbeatToast') === true,
   }
 }
 
@@ -278,6 +295,15 @@ class ChatViewProvider {
     this.reportedModel = ''
     this.cliModels = []
     this.currentRouting = { baseUrl: '', model: '', token: '' }
+    // Long-turn heartbeat. The CLI stays silent while a tool runs, so the
+    // extension times the turn itself and reports "still working, doing X,
+    // running for Y" — the user can tell progress from a hang without
+    // watching the transcript.
+    this.heartbeat = createHeartbeatState()
+    this.heartbeatTimer = null
+    this.heartbeatIntervalMs = 0
+    this.statusBar = undefined
+    this.toastMilestones = new Set()
   }
 
   findProvider(providerId) {
@@ -500,6 +526,16 @@ class ChatViewProvider {
       surface.post({ type: 'commands', ...this.commandsPayload })
     }
     surface.post({ type: 'status', status: this.status })
+    // A panel that is opened (or reloaded) mid-turn must show how far along
+    // the turn already is, not just "working".
+    if (this.heartbeat.active) {
+      const snap = heartbeatSnapshot(this.heartbeat)
+      surface.post({
+        type: 'heartbeat',
+        heartbeat: snap,
+        summary: describeSnapshot(snap),
+      })
+    }
   }
 
   post(message, replayable = true) {
@@ -518,6 +554,91 @@ class ChatViewProvider {
   postStatus(status, detail) {
     this.status = status
     this.post({ type: 'status', status, detail }, false)
+    if (status === 'working') {
+      this.startHeartbeat()
+    } else {
+      this.stopHeartbeat()
+    }
+  }
+
+  /**
+   * Heartbeat interval in milliseconds. 0 disables the heartbeat entirely
+   * (the status bar and the chat panel then only show the plain status).
+   */
+  heartbeatInterval() {
+    const seconds = Number(readConfig().heartbeatSeconds)
+    if (!Number.isFinite(seconds) || seconds <= 0) return 0
+    return Math.max(5, seconds) * 1000
+  }
+
+  startHeartbeat() {
+    if (!this.heartbeat.active) {
+      startTurn(this.heartbeat)
+      this.toastMilestones.clear()
+    }
+    this.heartbeatIntervalMs = this.heartbeatInterval()
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer)
+      this.heartbeatTimer = null
+    }
+    if (!this.heartbeatIntervalMs) {
+      // Disabled: still publish one snapshot so the panel shows the start time.
+      this.postHeartbeat()
+      return
+    }
+    this.heartbeatTimer = setInterval(
+      () => this.postHeartbeat(),
+      this.heartbeatIntervalMs,
+    )
+    if (this.heartbeatTimer.unref) this.heartbeatTimer.unref()
+  }
+
+  stopHeartbeat() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer)
+      this.heartbeatTimer = null
+    }
+    endTurn(this.heartbeat)
+    this.toastMilestones.clear()
+    if (this.statusBar) {
+      this.statusBar.hide()
+    }
+  }
+
+  postHeartbeat() {
+    const snap = heartbeatSnapshot(this.heartbeat)
+    const summary = describeSnapshot(snap)
+    this.post({ type: 'heartbeat', heartbeat: snap, summary }, false)
+    this.updateStatusBar(summary)
+    this.maybeToast(snap, summary)
+  }
+
+  updateStatusBar(summary) {
+    if (!this.statusBar) return
+    if (!summary) {
+      this.statusBar.hide()
+      return
+    }
+    this.statusBar.text = `$(sync~spin) ${summary}`
+    this.statusBar.tooltip = 'FoolCode 正在执行这一轮'
+    this.statusBar.show()
+  }
+
+  /**
+   * Optional toast at a few milestones so a long turn is noticed even when
+   * the chat panel is in the background. Off by default — the status bar and
+   * the in-panel line are enough for most people.
+   */
+  maybeToast(snap, summary) {
+    if (!snap || !snap.active || !summary) return
+    if (!readConfig().heartbeatToast) return
+    const minutes = snap.elapsedMs / 60000
+    for (const mark of [2, 10, 30]) {
+      if (minutes < mark || this.toastMilestones.has(mark)) continue
+      this.toastMilestones.add(mark)
+      void vscode.window.showInformationMessage(`FoolCode: ${summary}`)
+      return
+    }
   }
 
   postError(message) {
@@ -927,6 +1048,7 @@ class ChatViewProvider {
 
   handleCliMessage(message) {
     if (!message || typeof message !== 'object') return
+    this.trackHeartbeatActivity(message)
     switch (message.type) {
       case 'control_request':
       case 'control_cancel_request':
@@ -997,6 +1119,32 @@ class ChatViewProvider {
           )
         }
         this.post({ type: 'event', event: message })
+    }
+  }
+
+  /**
+   * Feed the heartbeat with what the CLI is doing: tool_use blocks mark a
+   * tool as running, tool_result blocks retire it, and any message at all
+   * counts as activity (proof the turn is not wedged).
+   */
+  trackHeartbeatActivity(message) {
+    if (!this.heartbeat.active) return
+    noteActivity(this.heartbeat)
+    const content =
+      message.message && Array.isArray(message.message.content)
+        ? message.message.content
+        : []
+    for (const block of content) {
+      if (!block || typeof block !== 'object') continue
+      if (block.type === 'tool_use' && block.id) {
+        toolStarted(this.heartbeat, {
+          id: block.id,
+          name: block.name,
+          label: toolLabel(block.name, block.input),
+        })
+      } else if (block.type === 'tool_result' && block.tool_use_id) {
+        toolFinished(this.heartbeat, block.tool_use_id)
+      }
     }
   }
 
@@ -2500,6 +2648,14 @@ class ChatViewProvider {
       clearTimeout(this.interruptTimer)
       this.interruptTimer = null
     }
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer)
+      this.heartbeatTimer = null
+    }
+    if (this.statusBar) {
+      this.statusBar.hide()
+      this.statusBar = undefined
+    }
     if (this.panel) {
       this.panel.dispose()
       this.panel = undefined
@@ -2514,6 +2670,17 @@ class ChatViewProvider {
 function activate(context) {
   const output = vscode.window.createOutputChannel(OUTPUT_CHANNEL)
   const provider = new ChatViewProvider(context, output)
+
+  // The status bar carries the heartbeat, so the user sees how long the
+  // current turn has been running even when the chat panel is in the
+  // background.
+  const statusBar = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Right,
+    100,
+  )
+  statusBar.name = 'FoolCode'
+  provider.statusBar = statusBar
+  context.subscriptions.push(statusBar)
 
   // Per-hunk Accept/Reject actions are CodeLenses. VS Code hides CodeLens in
   // diff editors unless this setting is on. It has no built-in default of its
