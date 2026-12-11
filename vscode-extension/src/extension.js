@@ -187,7 +187,15 @@ function shorten(text, max) {
 function restoreFailureText(result) {
   switch (result && result.reason) {
     case 'no-snapshot':
-      return '该会话没有此文件的检查点（需要新会话启用文件检查点）'
+      return '本次会话没有该文件的检查点（Bash / git 删除的文件不会产生检查点）'
+    case 'not-in-git':
+      return 'git 历史里也没有该文件，无法恢复'
+    case 'not-a-repo':
+      return '当前目录不是 git 仓库，无法从历史恢复'
+    case 'exists':
+      return '文件仍然存在，无需恢复'
+    case 'empty':
+      return 'git 中的文件内容为空，无需恢复'
     case 'restore-failed':
       return `恢复失败: ${result.error}`
     case 'delete-failed':
@@ -1837,29 +1845,29 @@ class ChatViewProvider {
   }
 
   /**
-   * Bring a deleted file back from git HEAD. Used when the session never
-   * edited the file, so it has no file-history backup to restore from.
+   * Bring a deleted file back from git. Used when the session never edited
+   * the file, so it has no file-history backup to restore from.
+   *
+   * The bytes come from the last state git tracked, so a deletion that was
+   * already committed can still be undone, and binary files stay intact.
    */
-  restoreFromGitHead(absolute) {
-    if (!this.ideHost || fs.existsSync(absolute)) return false
-    let content
+  restoreFromGit(absolute) {
+    if (!this.ideHost) return { ok: false, reason: 'not-a-repo' }
+    if (fs.existsSync(absolute)) return { ok: false, reason: 'exists' }
+    let result
     try {
-      content = this.ideHost.readGitHeadContent(absolute)
-    } catch {
-      return false
-    }
-    // Empty means "not tracked at HEAD": there is nothing to restore.
-    if (typeof content !== 'string' || content === '') return false
-    try {
-      fs.mkdirSync(path.dirname(absolute), { recursive: true })
-      fs.writeFileSync(absolute, content)
-      return true
+      result = this.ideHost.restoreFileFromGit(absolute)
     } catch (error) {
-      this.output.appendLine(
-        `Could not restore ${absolute} from git HEAD: ${error}`,
-      )
-      return false
+      this.output.appendLine(`Could not restore ${absolute} from git: ${error}`)
+      return { ok: false, reason: 'restore-failed', error: error.message }
     }
+    if (!result || !result.ok) {
+      this.output.appendLine(
+        `Could not restore ${absolute} from git: ${result && result.reason}`,
+      )
+      return result || { ok: false, reason: 'restore-failed' }
+    }
+    return { ok: true }
   }
 
   /**
@@ -2370,12 +2378,18 @@ class ChatViewProvider {
           continue
         }
         // A file this session never edited has no file-history backup, so a
-        // deletion can only be undone from git HEAD.
-        if (result.reason === 'no-snapshot' && this.restoreFromGitHead(absolute)) {
-          restored += 1
-          this.changes.delete(filePath)
-          this.acceptedDeletions.delete(baselineKey(absolute))
-          this.output.appendLine(`Restored ${filePath} (git HEAD)`)
+        // deletion can only be undone from git. Git keeps the last tracked
+        // version even after the deletion was committed.
+        if (result.reason === 'no-snapshot') {
+          const gitRestore = this.restoreFromGit(absolute)
+          if (gitRestore.ok) {
+            restored += 1
+            this.changes.delete(filePath)
+            this.acceptedDeletions.delete(baselineKey(absolute))
+            this.output.appendLine(`Restored ${filePath} (git history)`)
+            continue
+          }
+          failures.push({ filePath, result: gitRestore })
           continue
         }
         failures.push({ filePath, result })

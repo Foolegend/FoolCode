@@ -12,12 +12,16 @@
 const vscode = require('vscode')
 const fs = require('node:fs')
 const path = require('node:path')
-const { execFileSync } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const {
   resolveBaselineSource,
   BaselineSources,
 } = require('./reviewBaseline')
+const {
+  readGitBlob,
+  readGitLastTrackedContent,
+  restoreFileFromGit,
+} = require('./gitRestore')
 
 const DIFF_SCHEME = 'foolcode-diff'
 const PREVIEW_SCHEME = 'foolcode-preview'
@@ -460,34 +464,24 @@ class VSCodeIdeHost {
    * empty string when the file is not tracked at HEAD (new/untracked).
    */
   readGitHeadContent(filePath) {
-    const dir = path.dirname(filePath)
-    let root
-    try {
-      root = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], {
-        encoding: 'utf8',
-        windowsHide: true,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }).trim()
-    } catch {
-      return undefined
-    }
+    const blob = readGitBlob(filePath, 'HEAD')
+    if (blob === undefined) return undefined
+    if (blob === null) return ''
+    return blob.toString('utf8')
+  }
 
-    const relative = path.relative(root, filePath)
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
-      return undefined
-    }
+  /**
+   * Last content git tracked for filePath, as raw bytes. Falls back to git
+   * history when HEAD no longer has the path, so a deletion that was
+   * already committed can still be undone.
+   */
+  readGitLastTrackedContent(filePath) {
+    return readGitLastTrackedContent(filePath)
+  }
 
-    const gitPath = relative.split(path.sep).join('/')
-    try {
-      return execFileSync('git', ['-C', root, 'show', `HEAD:${gitPath}`], {
-        encoding: 'utf8',
-        windowsHide: true,
-        stdio: ['ignore', 'pipe', 'ignore'],
-        maxBuffer: 64 * 1024 * 1024,
-      })
-    } catch {
-      return ''
-    }
+  /** Write the last tracked content of filePath back to disk. */
+  restoreFileFromGit(filePath) {
+    return restoreFileFromGit(filePath)
   }
 
   closePreviewForTool(toolUseId) {
