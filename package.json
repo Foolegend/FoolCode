@@ -7,6 +7,7 @@
   "scripts": {
     "start": "bun run --preload ./compat/preload.ts ./src/entrypoints/cli.tsx --print",
     "dev": "bun run --preload ./compat/preload.ts ./src/entrypoints/cli.tsx --print",
+    "safe-restart": "bun scripts/safe-restart.ts",
     "version": "bun --version"
   },
   "dependencies": {

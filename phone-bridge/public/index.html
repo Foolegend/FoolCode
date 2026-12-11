@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
+    />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0d1117" />
+    <title>FoolCode</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="gate" class="gate" hidden>
+      <form id="gate-form" class="gate-card">
+        <h1>FoolCode</h1>
+        <p class="gate-hint">输入连接令牌以接入电脑上的 FoolCode。</p>
+        <input
+          id="gate-token"
+          type="password"
+          inputmode="text"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          placeholder="令牌"
+        />
+        <p id="gate-error" class="gate-error" hidden></p>
+        <button type="submit" class="gate-submit">连接</button>
+      </form>
+    </div>
+
+    <header class="topbar">
+      <span class="dot" id="dot" data-state="connecting"></span>
+      <span class="topbar-title">FoolCode</span>
+      <span class="chip" id="model-chip">—</span>
+      <button class="icon-btn" id="stop-btn" title="停止当前回合" disabled>■</button>
+      <button class="icon-btn" id="menu-btn" title="菜单">⋯</button>
+    </header>
+
+    <main id="messages" class="messages">
+      <div class="welcome" id="welcome">
+        <p>在手机上指挥这台电脑上的 FoolCode。</p>
+        <p class="welcome-sub">
+          工具调用会在这里逐步显示，需要授权时会弹出确认。
+        </p>
+      </div>
+    </main>
+
+    <div class="sheet" id="permission-sheet" hidden>
+      <div class="sheet-card">
+        <div class="sheet-head">
+          <span class="sheet-badge" id="permission-tool">工具</span>
+          <span class="sheet-title" id="permission-title">需要授权</span>
+        </div>
+        <pre class="sheet-body" id="permission-body"></pre>
+        <div class="sheet-actions">
+          <button class="btn btn-ghost" id="perm-deny">拒绝</button>
+          <button class="btn btn-secondary" id="perm-always">始终允许</button>
+          <button class="btn btn-primary" id="perm-allow">允许</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="menu" id="menu" hidden>
+      <div class="menu-card">
+        <button class="menu-item" id="menu-mode">权限模式：默认</button>
+        <button class="menu-item" id="menu-clear">清空屏幕</button>
+        <button class="menu-item" id="menu-disconnect">断开连接</button>
+        <div class="menu-info" id="menu-info"></div>
+      </div>
+    </div>
+
+    <form class="composer" id="composer">
+      <textarea
+        id="input"
+        rows="1"
+        placeholder="给 FoolCode 下指令…"
+        autocomplete="off"
+        autocapitalize="sentences"
+      ></textarea>
+      <button class="send" id="send" type="submit" disabled>↑</button>
+    </form>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

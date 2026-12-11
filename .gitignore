@@ -17,6 +17,7 @@ __pycache__/
 
 # Local per-user settings (absolute paths, personal permissions)
 .fool/settings.local.json
+.fool/logs/
 .vscode/
 
 # VS Code extension build artifacts (regenerate with `npm run bundle` / vsce)

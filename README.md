@@ -81,6 +81,24 @@ CLI 不再作为独立命令行工具提供，只由 VS Code 扩展以无头模�
 bun run start -- "你好"     # 等价于 --print "你好"
 ```
 
+### 管理本地服务进程
+
+`taskkill /F /IM bun.exe` 会把机器上所有 bun 进程一起杀掉——包括正在跑对话的
+FoolCode CLI 自己，于是会话以 `FoolCode process exited (code 1)` 结束。用
+[scripts/safe-restart.ts](scripts/safe-restart.ts) 代替它：脚本**按进程名**
+（Windows 的 `bun.exe` 和 Linux 的 `bun` 都用 `--name bun`）选中目标，可再用
+`--target` 按命令行片段收窄；并且**永远不碰自己、祖先和子进程**，也不会碰任何
+FoolCode CLI 进程（除非显式加 `--allow-cli`）。Windows 和 Linux 走同一套逻辑。
+
+```bash
+bun run safe-restart list                                       # 列出 bun 进程（protected/cli 不会被终止）
+bun run safe-restart list --target phone-bridge                 # 按命令行片段过滤
+bun run safe-restart kill --name bun --target phone-bridge --yes          # 按名字 + 命令行停
+bun run safe-restart restart --name bun --target phone-bridge -- bun run phone-bridge/server.ts   # 停了再起
+```
+
+`restart` 会连带停掉目标拉起的子进程（树杀），再拉起新进程，日志写到 `.fool/logs/`。
+
 ### VS Code 扩展
 
 扩展的打包、安装与配置详见 [vscode-extension/README.md](vscode-extension/README.md)。
