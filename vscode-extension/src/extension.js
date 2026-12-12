@@ -34,6 +34,7 @@ const {
   trackTranscriptItems,
   summarizeChanges,
 } = require('./changeTracker')
+const { parsePorcelainZ, parseNumstatZ } = require('./gitChanges')
 const { restoreFiles, readBackupContent } = require('./fileRestore')
 const {
   createHeartbeatState,
@@ -263,6 +264,7 @@ class ChatViewProvider {
     this.status = 'idle'
     this.history = []
     this.changes = new Map()
+    this.gitStatusCache = null
     this.pendingToolUses = new Map()
     this.deleteTargets = new Set()
     this.acceptedHunks = new Set()
@@ -1679,6 +1681,12 @@ class ChatViewProvider {
     this.fireChangeLenses()
   }
 
+  /** Forget the cached git status and re-post the changed-files list. */
+  refreshChangesFromGit() {
+    this.gitStatusCache = null
+    this.postChanges()
+  }
+
   /**
    * The changed-files list as the webview sees it.
    *
@@ -1689,6 +1697,7 @@ class ChatViewProvider {
   changesForWebview() {
     this.mergeChangeKeys()
     this.resolveDeletions()
+    this.mergeGitChanges()
     return summarizeChanges(this.changes)
   }
 
@@ -1762,6 +1771,152 @@ class ChatViewProvider {
         this.addDeletedEntry(candidate)
       }
     }
+  }
+
+  /**
+   * Add working-tree changes the tracker never saw.
+   *
+   * The tracker only records edits made through the Edit/Write tools. Files
+   * changed any other way - patched from Bash (`sed`, `python`, redirects) or
+   * edited by the user directly - are missing from the list even though git
+   * reports them, which made it disagree with VS Code's Source Control view.
+   * Diff them against the same baseline the review flow uses and add whatever
+   * is still pending.
+   */
+  mergeGitChanges() {
+    for (const change of this.gitWorkingTreeChanges()) {
+      const absolute = change.absolute
+      // Already tracked: its counts came from the editing tool itself.
+      if (this.findChangeKey(absolute)) continue
+      const key = baselineKey(absolute)
+
+      if (!fs.existsSync(absolute)) {
+        if (!change.deleted) continue
+        if (this.acceptedDeletions.has(key)) continue
+        this.addDeletedEntry(absolute)
+        continue
+      }
+
+      let current
+      try {
+        current = fs.readFileSync(absolute, 'utf8')
+      } catch {
+        continue
+      }
+      // The user accepted exactly this content already: do not bring it back
+      // just because it still differs from HEAD (Accept never commits).
+      const accepted = this.acceptedBaselines.get(key)
+      if (accepted !== undefined && current === accepted) continue
+
+      let added
+      let removed
+      const base = this.diffBase(absolute)
+      if (base) {
+        // A baseline the session owns (accepted content or its first
+        // checkpoint): count the pending hunks against it.
+        const hunks = computeHunks(base.content, current)
+        if (hunks.length === 0) continue
+        added = hunks.reduce((sum, hunk) => sum + hunk.newLines, 0)
+        removed = hunks.reduce((sum, hunk) => sum + hunk.oldLines, 0)
+      } else if (change.stat) {
+        added = change.stat.added
+        removed = change.stat.removed
+      } else {
+        // Untracked: git has nothing to compare against, so the whole file is
+        // new.
+        added = countLines(current)
+        removed = 0
+      }
+      this.changes.set(absolute, {
+        path: absolute,
+        added,
+        removed,
+        edits: 0,
+      })
+    }
+  }
+
+  /**
+   * Files git sees as changed in the working tree, as absolute paths.
+   *
+   * `git status` costs tens of milliseconds, and the list is re-posted after
+   * every tool result, so the result is reused briefly. A stale-by-under-a-
+   * second list is corrected by the next post; tracked edits do not wait on
+   * this path at all.
+   *
+   * @returns {Array<{absolute: string, untracked: boolean, deleted: boolean, stat?: {added: number, removed: number}}>}
+   */
+  gitWorkingTreeChanges() {
+    const cwd = this.sessionCwd()
+    const now = Date.now()
+    if (
+      this.gitStatusCache &&
+      this.gitStatusCache.cwd === cwd &&
+      now - this.gitStatusCache.at < 1000
+    ) {
+      return this.gitStatusCache.changes
+    }
+
+    let root
+    try {
+      root = execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim()
+    } catch {
+      this.gitStatusCache = { cwd, at: now, changes: [] }
+      return []
+    }
+
+    const gitOptions = {
+      encoding: 'utf8',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 64 * 1024 * 1024,
+    }
+
+    let statusOutput = ''
+    try {
+      statusOutput = execFileSync(
+        'git',
+        [
+          '-C',
+          root,
+          'status',
+          '--porcelain=v1',
+          '-z',
+          '--untracked-files=normal',
+        ],
+        gitOptions,
+      )
+    } catch {
+      this.gitStatusCache = { cwd, at: now, changes: [] }
+      return []
+    }
+
+    // Line counts come from git: the review diff gives up on large files and
+    // reports the whole file as changed.
+    let numstatOutput = ''
+    try {
+      numstatOutput = execFileSync(
+        'git',
+        ['-C', root, 'diff', 'HEAD', '--numstat', '-z', '--no-renames'],
+        gitOptions,
+      )
+    } catch {
+      numstatOutput = ''
+    }
+    const stats = parseNumstatZ(numstatOutput)
+
+    const changes = parsePorcelainZ(statusOutput).map(entry => ({
+      absolute: path.resolve(root, entry.path),
+      untracked: entry.untracked,
+      deleted: entry.deleted,
+      stat: stats.get(entry.path),
+    }))
+    this.gitStatusCache = { cwd, at: now, changes }
+    return changes
   }
 
   /** Tracked paths matching a pathspec (index and HEAD), as absolute paths. */
@@ -1845,15 +2000,20 @@ class ChatViewProvider {
   }
 
   /**
-   * Bring a deleted file back from git. Used when the session never edited
-   * the file, so it has no file-history backup to restore from.
+   * Restore a file from git. Used when the session never edited the file, so
+   * it has no file-history backup to restore from.
    *
    * The bytes come from the last state git tracked, so a deletion that was
-   * already committed can still be undone, and binary files stay intact.
+   * already committed can still be undone, and binary files stay intact. With
+   * `allowExisting` a file that still exists (changed outside the session's
+   * editing tools) is rewritten to its last tracked content.
    */
-  restoreFromGit(absolute) {
+  restoreFromGit(absolute, options) {
+    const allowExisting = Boolean(options && options.allowExisting)
     if (!this.ideHost) return { ok: false, reason: 'not-a-repo' }
-    if (fs.existsSync(absolute)) return { ok: false, reason: 'exists' }
+    if (!allowExisting && fs.existsSync(absolute)) {
+      return { ok: false, reason: 'exists' }
+    }
     let result
     try {
       result = this.ideHost.restoreFileFromGit(absolute)
@@ -2377,11 +2537,14 @@ class ChatViewProvider {
           )
           continue
         }
-        // A file this session never edited has no file-history backup, so a
-        // deletion can only be undone from git. Git keeps the last tracked
-        // version even after the deletion was committed.
+        // A file this session never edited has no file-history backup, so it
+        // can only be restored from git. That covers a deletion (git keeps the
+        // last tracked version even after the deletion was committed) and a
+        // file listed by the git fallback after a Bash or manual edit.
         if (result.reason === 'no-snapshot') {
-          const gitRestore = this.restoreFromGit(absolute)
+          const gitRestore = this.restoreFromGit(absolute, {
+            allowExisting: true,
+          })
           if (gitRestore.ok) {
             restored += 1
             this.changes.delete(filePath)
@@ -2826,6 +2989,12 @@ function activate(context) {
 
   context.subscriptions.push(
     output,
+    // An edit saved outside the agent's tools never reaches the tracker, so
+    // re-read git on save to keep the changed-files list in step with Source
+    // Control.
+    vscode.workspace.onDidSaveTextDocument(() =>
+      provider.refreshChangesFromGit(),
+    ),
     vscode.window.registerWebviewViewProvider(VIEW_ID, provider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
