@@ -268,7 +268,7 @@ bun run typecheck # bunx tsc --noEmit（快照缺口导致的既有错误见下�
 ```
 
 类型检查的基线不是 0：快照缺失的模块和 ant-only 代码留下的空引用会让 `tsc` 报出
-约 500 条错误。缺失的**类型模块**（`src/types/tools.ts`、`src/hooks/useCanUseTool.ts`、
+约 490 条错误。缺失的**类型模块**（`src/types/tools.ts`、`src/hooks/useCanUseTool.ts`、
 `src/constants/querySource.ts` 等 16 个）已按 `src/types/message.ts` 的方式补成
 permissive 占位；剩下的缺口是运行时模块（`vscode-languageserver-*` 等）和 ant-only 代码。
 评估改动是否引入回归时，只关心 `test/` 下是否出现新错误、以及总错误数有没有上涨。
