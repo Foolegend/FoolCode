@@ -38,6 +38,7 @@
   "include": [
     "src/**/*",
     "compat/**/*",
-    "scripts/**/*"
+    "scripts/**/*",
+    "test/**/*"
   ]
 }

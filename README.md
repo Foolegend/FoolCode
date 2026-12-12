@@ -53,6 +53,7 @@ FoolCode 基于 **Bun + TypeScript** 构建，提供流式对话、工具调用�
 | `-p` 流式查询          | 可用（对接本地 Messages API mock）            |
 | 工具循环（tool loop）   | Bash `tool_use` 可执行并返回结果              |
 | 交互式 REPL            | 已移除（CLI 只保留无头模式）                  |
+| 单元测试（`bun test`）  | 262 通过（`test/` 覆盖 src 的纯逻辑模块）      |
 
 端到端检查由扩展测试套件完成（`vscode-extension/test/`，配合
 [vscode-extension/test/mock-write.ts](vscode-extension/test/mock-write.ts) 起的本地 mock），
@@ -231,6 +232,7 @@ CLI 忽略 `~/.fool/settings.json` 中的 provider 路由 `env` 块，
 src/                 FoolCode 应用源码（约 2,000 个文件，51.2 万+ 行）
 compat/              运行时兼容层：特性开关、构建期宏、原生模块替身
 scripts/             启动 shim、codemod、桩生成器、离线 API mock
+test/                src 的单元测试（bun test，目录结构与 src/ 对应）
 vscode-extension/    VS Code 扩展及其打包/安装文档
 package.json         依赖与启动脚本
 tsconfig.json        路径别名与 JSX 配置
@@ -256,6 +258,30 @@ src/
 ├── ink/               Ink 渲染器封装
 └── utils/             公共工具
 ```
+
+### 测试
+
+```bash
+bun test          # 只跑 test/ 下的单元测试（bunfig.toml 里设了 test.root）
+bun run test      # 同上
+```
+
+`test/` 目录与 `src/` 一一对应（`src/utils/format.ts` → `test/utils/format.test.ts`），
+用 `bun:test` 编写，不依赖外部 API、也不需要启动 CLI。覆盖的是**纯逻辑**模块：
+
+| 范围                     | 覆盖内容                                                     |
+| ------------------------ | ------------------------------------------------------------ |
+| 模型路由                 | 供应商配置的合并、归一化、env 派生（`src/utils/model/`）        |
+| Bash 解析与安全          | 纯 TS 解析器、命令拆解、`checkSemantics` 的拒绝规则            |
+| 权限规则                 | 规则字符串解析、通配符匹配、只读命令的 flag 校验                |
+| 文本与展示               | 截断/换行（按终端列宽）、格式化、字符串工具                     |
+| 其它                     | frontmatter 解析、keybinding 解析、环境变量、notebook 工具结果   |
+
+加新测试时：测试文件放 `test/` 下与被测模块同名的位置，import 用 `src/...` 别名
+（tsconfig 的 `paths`），例如 `import { formatDuration } from 'src/utils/format.js'`。
+
+> `src/` 是上游快照，随包不带测试套件；本仓库只给**自己写过的或安全关键**的模块补测试，
+> 不为整棵 `src/` 镜像上游测试。
 
 ---
 

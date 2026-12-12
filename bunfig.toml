@@ -1,0 +1,5 @@
+# `bun test` only scans the repo's own test directory, so the hand-written
+# node:assert scripts under vscode-extension/test/ (which are run directly with
+# `node`, not by the test runner) stay out of the way.
+[test]
+root = "./test"
