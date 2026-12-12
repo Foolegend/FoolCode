@@ -53,7 +53,7 @@ FoolCode 基于 **Bun + TypeScript** 构建，提供流式对话、工具调用�
 | `-p` 流式查询          | 可用（对接本地 Messages API mock）            |
 | 工具循环（tool loop）   | Bash `tool_use` 可执行并返回结果              |
 | 交互式 REPL            | 已移除（CLI 只保留无头模式）                  |
-| 单元测试（`bun test`）  | 602 通过（`test/` 覆盖 src 的纯逻辑模块）      |
+| 单元测试（`bun test`）  | 643 通过（`test/` 覆盖 src 的纯逻辑模块）      |
 
 端到端检查由扩展测试套件完成（`vscode-extension/test/`，配合
 [vscode-extension/test/mock-write.ts](vscode-extension/test/mock-write.ts) 起的本地 mock），
@@ -278,7 +278,7 @@ bun run test      # 同上
 | API 与上下文             | 错误分类与重试判定、effort 等级、自动压缩阈值                   |
 | 配置与调度               | 设置来源解析、设置文件解析与多来源合并、cron 解析与下次运行时间、插件依赖解析 |
 | 交互                     | keybinding 解析/校验/按键匹配、工具摘要、环境变量、hook 事件总线 |
-| 其它                     | frontmatter 解析、notebook 工具结果、git remote 解析、代码索引检测、早期输入捕获、PowerShell 只读校验 |
+| 其它                     | frontmatter 解析、notebook 工具结果、git remote 解析、代码索引检测、早期输入捕获、PowerShell 只读校验、任务状态、限流文案、MCP 输出估算 |
 
 加新测试时：测试文件放 `test/` 下与被测模块同名的位置，import 用 `src/...` 别名
 （tsconfig 的 `paths`），例如 `import { formatDuration } from 'src/utils/format.js'`。
