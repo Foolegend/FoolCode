@@ -55,9 +55,11 @@ FoolCode 基于 **Bun + TypeScript** 构建，提供流式对话、工具调用�
 | 交互式 REPL            | 已移除（CLI 只保留无头模式）                  |
 | 单元测试（`bun test`）  | 956 通过（`test/` 覆盖 src 与 phone-bridge）    |
 
-端到端检查由扩展测试套件完成（`vscode-extension/test/`，配合
-[vscode-extension/test/mock-write.ts](vscode-extension/test/mock-write.ts) 起的本地 mock），
-因此不会调用外部 API。
+端到端检查由扩展测试套件完成（`vscode-extension/test/`）：
+`bun run --cwd vscode-extension test` 跑 15 个自包含测试文件；
+集成测试（`session` / `bundle` / `ideCli` / `imageInput`）需要先起
+[vscode-extension/test/mock-write.ts](vscode-extension/test/mock-write.ts)
+或 `mock-image.ts` 本地 mock，因此不会调用外部 API。
 
 ---
 
