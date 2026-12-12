@@ -8,6 +8,7 @@
     "start": "bun run --preload ./compat/preload.ts ./src/entrypoints/cli.tsx --print",
     "dev": "bun run --preload ./compat/preload.ts ./src/entrypoints/cli.tsx --print",
     "test": "bun test",
+    "typecheck": "bunx tsc --noEmit",
     "safe-restart": "bun scripts/safe-restart.ts",
     "version": "bun --version"
   },

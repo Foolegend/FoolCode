@@ -53,7 +53,7 @@ FoolCode 基于 **Bun + TypeScript** 构建，提供流式对话、工具调用�
 | `-p` 流式查询          | 可用（对接本地 Messages API mock）            |
 | 工具循环（tool loop）   | Bash `tool_use` 可执行并返回结果              |
 | 交互式 REPL            | 已移除（CLI 只保留无头模式）                  |
-| 单元测试（`bun test`）  | 672 通过（`test/` 覆盖 src 的纯逻辑模块）      |
+| 单元测试（`bun test`）  | 703 通过（`test/` 覆盖 src 的纯逻辑模块）      |
 
 端到端检查由扩展测试套件完成（`vscode-extension/test/`，配合
 [vscode-extension/test/mock-write.ts](vscode-extension/test/mock-write.ts) 起的本地 mock），
@@ -264,7 +264,12 @@ src/
 ```bash
 bun test          # 只跑 test/ 下的单元测试（bunfig.toml 里设了 test.root）
 bun run test      # 同上
+bun run typecheck # bunx tsc --noEmit（快照缺口导致的既有错误见下文）
 ```
+
+类型检查的基线不是 0：快照缺失的模块（`src/types/tools.js`、`src/hooks/useCanUseTool.js`
+等）和 ant-only 代码留下的空引用会让 `tsc` 报出约 640 条错误。评估改动是否引入回归时，
+只关心 `test/` 下是否出现新错误、以及总错误数有没有上涨。
 
 `test/` 目录与 `src/` 一一对应（`src/utils/format.ts` → `test/utils/format.test.ts`），
 用 `bun:test` 编写，不依赖外部 API、也不需要启动 CLI。覆盖的是**纯逻辑**模块：
@@ -272,7 +277,7 @@ bun run test      # 同上
 | 范围                     | 覆盖内容                                                     |
 | ------------------------ | ------------------------------------------------------------ |
 | 模型路由                 | 供应商配置的合并、归一化、env 派生、模型名归一化                 |
-| Bash 解析与安全          | 纯 TS 解析器、命令拆解、`checkSemantics` 的拒绝规则、sed 校验、heredoc 替换 |
+| Bash 解析与安全          | 纯 TS 解析器、命令拆解、`checkSemantics` 的拒绝规则、sed 校验、heredoc 替换、安全 wrapper/env 剥离、命令前缀提取 |
 | 权限规则                 | 规则字符串解析、通配符匹配、只读命令的 flag 校验、权限规则引擎、危险规则检测、规则加载 |
 | 文本与展示               | 截断/换行（按终端列宽）、格式化、字符串工具、ANSI 转义序列       |
 | API 与上下文             | 错误分类与重试判定、effort 等级、自动压缩阈值                   |
