@@ -8,10 +8,11 @@
  *
  * Steps:
  *   1. `bun install` in the repository root when node_modules is missing
- *   2. bundle the FoolCode CLI into vscode-extension/bundled/foolcode.js
- *   3. vendor the ripgrep binaries into vscode-extension/bundled/vendor/ripgrep
- *   4. package the extension as vscode-extension/foolcode-vscode-<version>.vsix
- *   5. optionally install the VSIX into the local VS Code
+ *   2. run the unit test suite (`bun test`)
+ *   3. bundle the FoolCode CLI into vscode-extension/bundled/foolcode.js
+ *   4. vendor the ripgrep binaries into vscode-extension/bundled/vendor/ripgrep
+ *   5. package the extension as vscode-extension/foolcode-vscode-<version>.vsix
+ *   6. optionally install the VSIX into the local VS Code
  *
  * Run it with Bun (it uses process.execPath for the build steps).
  */
@@ -30,6 +31,7 @@ if (args.includes('-h') || args.includes('--help')) {
 
 Options:
   --install        Install the VSIX into VS Code after building
+  --skip-tests     Skip the unit test suite
   --skip-bundle    Reuse the existing bundled/foolcode.js
   --skip-ripgrep   Reuse the already vendored ripgrep binaries
   --force-ripgrep  Re-download the vendored ripgrep binaries
@@ -43,6 +45,7 @@ if (!process.versions.bun) {
   process.exit(1)
 }
 
+const skipTests = args.includes('--skip-tests')
 const skipBundle = args.includes('--skip-bundle')
 const skipRipgrep = args.includes('--skip-ripgrep')
 const forceRipgrep = args.includes('--force-ripgrep')
@@ -76,6 +79,14 @@ try {
   if (!existsSync(join(repoRoot, 'node_modules'))) {
     console.log('Installing repository dependencies (node_modules is missing)...')
     run([process.execPath, 'install'], repoRoot)
+  }
+
+  // Catch regressions before producing a VSIX. The suite is fast (~1s) and
+  // needs no external services; --skip-tests is the escape hatch.
+  if (skipTests) {
+    console.log('Skipping the unit test suite (--skip-tests)')
+  } else {
+    run([process.execPath, 'test'], repoRoot)
   }
 
   const bundlePath = join(extensionDir, 'bundled', 'foolcode.js')

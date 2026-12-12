@@ -301,8 +301,11 @@ IdeServer (extension host, no dependencies)
 无需构建步骤 —— 扩展就是普通 CommonJS 加一个原生 webview。
 
 ```bash
-# 一键构建：bun install（如需要）+ CLI bundle + ripgrep 二进制 + VSIX
+# 一键构建：bun install（如需要）+ 单元测试 + CLI bundle + ripgrep 二进制 + VSIX
 bun vscode-extension/scripts/package.ts
+
+# 跳过保存前的单元测试（测试约 1 秒，默认会跑）
+bun vscode-extension/scripts/package.ts --skip-tests
 
 # 同上，然后装进 VS Code
 bun vscode-extension/scripts/package.ts --install
@@ -336,7 +339,9 @@ node vscode-extension/test/bundle.test.js   # 内置 CLI，空工作目录
 node vscode-extension/test/ideCli.test.js
 ```
 
-`package.ts` 从 `vscode-extension/package.json` 读取版本号，产出
+`package.ts` 会先跑仓库的单元测试（`bun test`，见根目录 README 的「测试」一节），
+测试失败则中止打包；`--skip-tests` 可跳过。随后它从 `vscode-extension/package.json`
+读取版本号，产出
 `vscode-extension/foolcode-vscode-<version>.vsix` 并打印结果。打包前它会调用
 `scripts/vendor-ripgrep.ts`，把固定版本（当前 16.0.0）的 ripgrep 二进制下载到
 `bundled/vendor/ripgrep/`（目前只 `x64-win32` 与 `x64-linux`，其余平台目录会被清理），
