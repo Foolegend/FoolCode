@@ -194,3 +194,96 @@ describe('checkSemantics', () => {
     })
   })
 })
+
+describe('command shapes', () => {
+  test('captures output and stderr redirections', () => {
+    const result = analyze('echo hi > out 2>&1')
+    if (result.kind !== 'simple') throw new Error('expected simple')
+    expect(result.commands[0]?.redirects).toEqual([
+      { op: '>', target: 'out' },
+      { op: '>&', target: '1', fd: 2 },
+    ])
+    expect(result.commands[0]?.text).toBe('echo hi')
+  })
+
+  test('captures input and append redirections', () => {
+    const input = analyze('cat < in.txt')
+    if (input.kind !== 'simple') throw new Error('expected simple')
+    expect(input.commands[0]?.redirects).toEqual([{ op: '<', target: 'in.txt' }])
+
+    const append = analyze('echo x >> log')
+    if (append.kind !== 'simple') throw new Error('expected simple')
+    expect(append.commands[0]?.redirects).toEqual([{ op: '>>', target: 'log' }])
+  })
+
+  test('captures leading env assignments', () => {
+    const result = analyze('FOO=1 BAR=2 cmd x')
+    if (result.kind !== 'simple') throw new Error('expected simple')
+    expect(result.commands[0]?.envVars).toEqual([
+      { name: 'FOO', value: '1' },
+      { name: 'BAR', value: '2' },
+    ])
+    expect(result.commands[0]?.argv).toEqual(['cmd', 'x'])
+  })
+
+  test('splits semicolon, background and or-lists', () => {
+    for (const command of ['a; b', 'a & b', 'a || b']) {
+      const result = analyze(command)
+      if (result.kind !== 'simple') throw new Error(`expected simple: ${command}`)
+      expect(result.commands.map(c => c.argv)).toEqual([['a'], ['b']])
+    }
+  })
+
+  test('traverses a subshell', () => {
+    const result = analyze('(cd /tmp && ls)')
+    if (result.kind !== 'simple') throw new Error('expected simple')
+    expect(result.commands.map(c => c.argv)).toEqual([['cd', '/tmp'], ['ls']])
+  })
+
+  test('drops the negation operator', () => {
+    const result = analyze('! false')
+    if (result.kind !== 'simple') throw new Error('expected simple')
+    expect(result.commands[0]?.argv).toEqual(['false'])
+  })
+
+  test('keeps tilde and glob arguments', () => {
+    const tilde = analyze('echo ~/x')
+    if (tilde.kind !== 'simple') throw new Error('expected simple')
+    expect(tilde.commands[0]?.argv).toEqual(['echo', '~/x'])
+
+    const glob = analyze('echo *.ts')
+    if (glob.kind !== 'simple') throw new Error('expected simple')
+    expect(glob.commands[0]?.argv).toEqual(['echo', '*.ts'])
+  })
+
+  test('refuses brace expansion', () => {
+    const result = analyze('echo {a,b}')
+    expect(result.kind).toBe('too-complex')
+    if (result.kind !== 'too-complex') return
+    expect(result.reason.toLowerCase()).toContain('brace')
+  })
+
+  test('refuses compound statements', () => {
+    const result = analyze('{ echo a; }')
+    expect(result.kind).toBe('too-complex')
+  })
+
+  test('refuses an unquoted heredoc delimiter', () => {
+    const result = analyze('cat <<EOF\nhi\nEOF\n')
+    expect(result.kind).toBe('too-complex')
+    if (result.kind !== 'too-complex') return
+    expect(result.reason.toLowerCase()).toContain('heredoc')
+  })
+
+  test('refuses variable expansion', () => {
+    const result = analyze('echo $HOME')
+    expect(result.kind).toBe('too-complex')
+    if (result.kind !== 'too-complex') return
+    expect(result.reason).toContain('simple_expansion')
+  })
+
+  test('refuses shell control flow', () => {
+    expect(analyze('case x in a) echo a;; esac').kind).toBe('too-complex')
+    expect(analyze('for i in 1 2; do echo $i; done').kind).toBe('too-complex')
+  })
+})
