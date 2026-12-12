@@ -93,12 +93,12 @@
       },
       {
         "command": "foolcode.addFileToInput",
-        "title": "Add File to Chat Input",
+        "title": "Add File to FoolCode Input",
         "category": "FoolCode"
       },
       {
         "command": "foolcode.addSelectionToInput",
-        "title": "Add Selection to Chat Input",
+        "title": "Add Selection to FoolCode Input",
         "category": "FoolCode"
       },
       {
