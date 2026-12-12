@@ -232,7 +232,7 @@ CLI 忽略 `~/.fool/settings.json` 中的 provider 路由 `env` 块，
 
 ```text
 src/                 FoolCode 应用源码（约 2,000 个文件，51.2 万+ 行）
-compat/              运行时兼容层：特性开关、构建期宏、原生模块替身
+compat/              运行时兼容层：构建期宏与环境映射、原生模块替身
 scripts/             启动 shim、codemod、桩生成器、离线 API mock
 test/                src 的单元测试（bun test，目录结构与 src/ 对应）
 vscode-extension/    VS Code 扩展及其打包/安装文档
@@ -307,21 +307,19 @@ permissive 占位；剩下的缺口是运行时模块（`vscode-languageserver-*
 
 `compat/` 层承担了源码在本地运行时所需的一切补齐工作：
 
-1. **运行时特性开关。** Bun 只在 `bun build` 内提供 `bun:bundle`，
-   因此 196 处 import 被改写为 [compat/feature.ts](compat/feature.ts)。
-   通过 `CC_FEATURES=KAIROS,VOICE_MODE` 或 `CC_FEATURE_KAIROS=1` 开启开关。
-2. **构建期宏。** [compat/preload.ts](compat/preload.ts) 定义了 `MACRO` 对象
-   （`VERSION`、`PACKAGE_URL` 等），这些平时由 `bun build --define` 注入。
-   它同时负责 `FOOL_*` → `ANTHROPIC_*` / `FOOL_CODE_*` 的环境变量映射。
+1. **构建期宏与环境映射。** [compat/preload.ts](compat/preload.ts) 定义了
+   `MACRO` 对象（`VERSION`、`PACKAGE_URL` 等），这些平时由
+   `bun build --define` 注入。它同时负责 `FOOL_*` → `ANTHROPIC_*` /
+   `FOOL_CODE_*` 的环境变量映射，并在打包产物里作为第一段代码执行。
+2. **原生与私有模块替身。** [compat/stubs/](compat/stubs) 下三个桩：
+   `image-processor-napi` 回退到 `sharp`，`modifiers-napi` 报告按键修饰不可用，
+   `color-diff-napi` 直接用快照自带的 `src/native-ts/color-diff` TypeScript 移植版。
 3. **缺失模块。** 快照缺失的 120 个运行时模块和 33 个文本资源以带明确标记的
    占位符形式随源码提供（文件头注释标明来源）。
    消息类型模块 `src/types/message.ts` 同样缺失，但被 100 多个文件 import，
    现以**占位实现**补上：判别字段（`type`/`subtype`）保持精确，其余字段放开。
    上游的真实形状无法从快照还原（构造它们的代码没有随快照留存），手写重建
    只会产出针对虚构形状的误导性报错，因此选择显式标注的宽松占位。
-4. **原生与私有模块替身。** [compat/stubs/](compat/stubs) 下的 11 个桩覆盖
-   音频采集、图像处理、按键修饰、Computer Use 等能力；
-   图像处理回退到 `sharp`，差异着色使用快照自带的 TypeScript 移植版。
 
 四处小规模源码补丁：Commander 的选项 `-d2e` 在当前 Commander 中不是合法的短选项；
 `bootstrap/state.ts` 缺少其他模块会 import 的 `isReplBridgeActive()` 导出；
