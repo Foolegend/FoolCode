@@ -264,9 +264,10 @@ src/
 ### 测试
 
 ```bash
-bun test          # 只跑 test/ 下的单元测试（bunfig.toml 里设了 test.root）
-bun run test      # 同上
-bun run typecheck # bunx tsc --noEmit（快照缺口导致的既有错误见下文）
+bun test            # 只跑 test/ 下的单元测试（bunfig.toml 里设了 test.root）
+bun run test        # 同上
+bun test --coverage # 覆盖率报告（纯逻辑模块多在 50%+，IO/网络密集模块较低）
+bun run typecheck   # bunx tsc --noEmit（快照缺口导致的既有错误见下文）
 ```
 
 类型检查的基线不是 0：快照缺失的模块和 ant-only 代码留下的空引用会让 `tsc` 报出
