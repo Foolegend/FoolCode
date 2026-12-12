@@ -707,10 +707,7 @@ export async function* queryModelWithStreaming({
   tools: Tools
   signal: AbortSignal
   options: Options
-}): AsyncGenerator<
-  StreamEvent | AssistantMessage | SystemAPIErrorMessage,
-  void
-> {
+}): AsyncGenerator<StreamEvent | AssistantMessage | SystemAPIErrorMessage> {
   return yield* withStreamingVCR(messages, async function* () {
     yield* queryModel(
       messages,

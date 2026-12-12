@@ -53,7 +53,7 @@ FoolCode 基于 **Bun + TypeScript** 构建，提供流式对话、工具调用�
 | `-p` 流式查询          | 可用（对接本地 Messages API mock）            |
 | 工具循环（tool loop）   | Bash `tool_use` 可执行并返回结果              |
 | 交互式 REPL            | 已移除（CLI 只保留无头模式）                  |
-| 单元测试（`bun test`）  | 643 通过（`test/` 覆盖 src 的纯逻辑模块）      |
+| 单元测试（`bun test`）  | 672 通过（`test/` 覆盖 src 的纯逻辑模块）      |
 
 端到端检查由扩展测试套件完成（`vscode-extension/test/`，配合
 [vscode-extension/test/mock-write.ts](vscode-extension/test/mock-write.ts) 起的本地 mock），
@@ -300,12 +300,19 @@ bun run test      # 同上
    它同时负责 `FOOL_*` → `ANTHROPIC_*` / `FOOL_CODE_*` 的环境变量映射。
 3. **缺失模块。** 快照缺失的 120 个运行时模块和 33 个文本资源以带明确标记的
    占位符形式随源码提供（文件头注释标明来源）。
+   消息类型模块 `src/types/message.ts` 同样缺失，但被 100 多个文件 import，
+   现以**占位实现**补上：判别字段（`type`/`subtype`）保持精确，其余字段放开。
+   上游的真实形状无法从快照还原（构造它们的代码没有随快照留存），手写重建
+   只会产出针对虚构形状的误导性报错，因此选择显式标注的宽松占位。
 4. **原生与私有模块替身。** [compat/stubs/](compat/stubs) 下的 11 个桩覆盖
    音频采集、图像处理、按键修饰、Computer Use 等能力；
    图像处理回退到 `sharp`，差异着色使用快照自带的 TypeScript 移植版。
 
-两处小规模源码补丁：Commander 的选项 `-d2e` 在当前 Commander 中不是合法的短选项，
-以及 `bootstrap/state.ts` 缺少其他模块会 import 的 `isReplBridgeActive()` 导出。
+四处小规模源码补丁：Commander 的选项 `-d2e` 在当前 Commander 中不是合法的短选项；
+`bootstrap/state.ts` 缺少其他模块会 import 的 `isReplBridgeActive()` 导出；
+`services/api/claude.ts` 与 `tools/AgentTool/runAgent.ts` 里两个生成器的
+`AsyncGenerator<T, void>` 改成 `AsyncGenerator<T>` —— `void` 返回类型会让
+`next.value` 收窄不出元素类型（TS 对 `done?: false` 不做联合收窄），运行时无影响。
 
 ---
 

@@ -326,7 +326,7 @@ export async function* runAgent({
    * during long single-block streams (e.g. thinking) where no assistant
    * message is yielded for >60s. */
   onQueryProgress?: () => void
-}): AsyncGenerator<Message, void> {
+}): AsyncGenerator<Message> {
   // Track subagent usage for feature discovery
 
   const appState = toolUseContext.getAppState()
