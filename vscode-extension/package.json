@@ -211,7 +211,7 @@
         "foolcode.registerAsIde": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Register this extension as an IDE for FoolCode by writing `~/.fool/ide/<port>.lock`. Disable if you also use the official Claude Code extension and want FoolCode to auto-select only one IDE. Requires reloading the window."
+          "markdownDescription": "Register this extension as an IDE for FoolCode by writing `~/.fool/ide/<port>.lock`. FoolCode only discovers lockfiles in its own config directory, so this is how the CLI finds this window. Disable to stop FoolCode from auto-connecting to it. Requires reloading the window."
         },
         "foolcode.heartbeatSeconds": {
           "type": "number",

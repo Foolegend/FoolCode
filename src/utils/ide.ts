@@ -456,18 +456,6 @@ const getWindowsUserProfile = memoize(async (): Promise<string | undefined> => {
 export async function getIdeLockfilesPaths(): Promise<string[]> {
   const paths: string[] = [join(getClaudeConfigHomeDir(), 'ide')]
 
-  // Also scan the upstream Claude Code extension's lockfile directory. The
-  // official `anthropic.claude-code` VS Code extension writes its MCP server
-  // lockfile under ~/.claude/ide (or $CLAUDE_CONFIG_DIR/ide), so FoolCode can
-  // connect to an extension that is already running in the same VS Code window.
-  const upstreamIdeDir = join(
-    process.env.CLAUDE_CONFIG_DIR ?? join(os.homedir(), '.claude'),
-    'ide',
-  )
-  if (!paths.includes(upstreamIdeDir)) {
-    paths.push(upstreamIdeDir)
-  }
-
   if (getPlatform() !== 'wsl') {
     return paths
   }

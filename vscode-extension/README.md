@@ -373,8 +373,9 @@ node vscode-extension/test/ideCli.test.js
 - 恢复会话的重放会还原文本和工具事件；粘贴的图片暂时还不会从记录里重新渲染。
 - 斜杠菜单插入的是 `/<name> `；参数提示只展示，不做强制校验。仅在交互式 REPL（而非
   SDK/print 模式）中可用的命令/技能不会出现。
-- 如果同时安装了官方的 `anthropic.claude-code` 扩展，两者都会写 IDE 锁文件。自动连接
-  可能会让你选一个；关闭 `foolcode.registerAsIde` 可以只保留官方扩展可被发现。
+- FoolCode 只扫描自己的 `~/.fool/ide` 锁文件；同时安装的官方 `anthropic.claude-code`
+  扩展写的 `~/.claude/ide` 不会被读取。关闭 `foolcode.registerAsIde` 可以让当前窗口
+  不被 FoolCode 自动连接。
 - 内置 CLI 是 FoolCode 源码的编译副本。那些读取相对于原始源码树的文件的功能（部分
   技能文档/资源）在 bundle 模式下可能受限。
 - 执行 bundle 仍然需要 Bun。
