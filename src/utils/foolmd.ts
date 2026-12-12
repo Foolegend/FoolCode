@@ -878,7 +878,7 @@ export const getMemoryFiles = memoize(
     }
 
     // When running from a git worktree nested inside its main repo (e.g.,
-    // .fool/worktrees/<name>/ from `claude -w`), the upward walk passes
+    // .fool/worktrees/<name>/ from `fool -w`), the upward walk passes
     // through both the worktree root and the main repo root. Both contain
     // checked-in files like FOOL.md and .fool/rules/*.md, so the same
     // content gets loaded twice. Skip Project-type (checked-in) files from

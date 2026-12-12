@@ -23,7 +23,7 @@ function getSessionsDir(): string {
 }
 
 /**
- * Kind override from env. Set by the spawner (`claude --bg`, daemon
+ * Kind override from env. Set by the spawner (`fool --bg`, daemon
  * supervisor) so the child can register without the parent having to
  * write the file for it — cleanup-on-exit wiring then works for free.
  * Gated so the env-var string is DCE'd from external builds.
@@ -34,7 +34,7 @@ function envSessionKind(): SessionKind | undefined {
 }
 
 /**
- * True when this REPL is running inside a `claude --bg` tmux session.
+ * True when this REPL is running inside a `fool --bg` tmux session.
  * Exit paths (/exit, ctrl+c, ctrl+d) should detach the attached client
  * instead of killing the process.
  */
@@ -46,7 +46,7 @@ export function isBgSession(): boolean {
  * Write a PID file for this session and register cleanup.
  *
  * Registers all top-level sessions — interactive CLI, SDK (vscode, desktop,
- * typescript, python, -p), bg/daemon spawns — so `claude ps` sees everything
+ * typescript, python, -p), bg/daemon spawns — so `fool ps` sees everything
  * the user might be running. Skips only teammates/subagents, which would
  * conflate swarm usage with genuine concurrency and pollute ps with noise.
  *
@@ -85,7 +85,7 @@ export async function registerSession(): Promise<boolean> {
       }),
     )
     // --resume / /resume mutates getSessionId() via switchSession. Without
-    // this, the PID file's sessionId goes stale and `claude ps` sparkline
+    // this, the PID file's sessionId goes stale and `fool ps` sparkline
     // reads the wrong transcript.
     onSessionSwitch(id => {
       void updatePidFile({ sessionId: id })
@@ -137,7 +137,7 @@ export async function updateSessionBridgeId(
 }
 
 /**
- * Push live activity state for `claude ps`. Fire-and-forget from REPL's
+ * Push live activity state for `fool ps`. Fire-and-forget from REPL's
  * status-change effect — a dropped write just means ps falls back to
  * transcript-tail derivation for one refresh.
  */
