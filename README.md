@@ -53,7 +53,7 @@ FoolCode 基于 **Bun + TypeScript** 构建，提供流式对话、工具调用�
 | `-p` 流式查询          | 可用（对接本地 Messages API mock）            |
 | 工具循环（tool loop）   | Bash `tool_use` 可执行并返回结果              |
 | 交互式 REPL            | 已移除（CLI 只保留无头模式）                  |
-| 单元测试（`bun test`）  | 901 通过（`test/` 覆盖 src 的纯逻辑模块）      |
+| 单元测试（`bun test`）  | 911 通过（`test/` 覆盖 src 的纯逻辑模块）      |
 
 端到端检查由扩展测试套件完成（`vscode-extension/test/`，配合
 [vscode-extension/test/mock-write.ts](vscode-extension/test/mock-write.ts) 起的本地 mock），
@@ -279,7 +279,7 @@ permissive 占位；剩下的缺口是运行时模块（`vscode-languageserver-*
 | 范围                     | 覆盖内容                                                     |
 | ------------------------ | ------------------------------------------------------------ |
 | 模型路由                 | 供应商配置的合并、归一化、env 派生、模型名归一化                 |
-| Bash 解析与安全          | 纯 TS 解析器（常见语法结构与 AST 不变量）、命令拆解、`checkSemantics` 的拒绝规则、解析歧义守卫（替换/重定向/换行/控制字符）、sed 校验、heredoc 替换、安全 wrapper/env 剥离、命令前缀提取、路径约束与重定向校验 |
+| Bash 解析与安全          | 纯 TS 解析器（常见语法结构与 AST 不变量）、命令拆解、`checkSemantics` 的拒绝规则、解析歧义守卫（替换/重定向/换行/控制字符）、sed 校验、heredoc 替换、安全 wrapper/env 剥离、命令前缀提取、路径约束与重定向校验、`bashToolHasPermission` 主决策流程 |
 | PowerShell               | AST 类型映射、命令名分类、模块前缀剥离、重定向转换、命令名收集    |
 | 权限规则                 | 规则字符串解析、通配符匹配、只读命令的 flag 校验、权限规则引擎、危险规则检测、规则加载 |
 | 文本与展示               | 截断/换行（按终端列宽）、格式化、字符串工具、ANSI 转义序列、引号归一化、编辑补丁转换 |
