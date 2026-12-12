@@ -301,8 +301,11 @@ IdeServer (extension host, no dependencies)
 无需构建步骤 —— 扩展就是普通 CommonJS 加一个原生 webview。
 
 ```bash
-# 跑自包含的扩展测试（15 个文件；集成测试需要先起 mock，见下）
+# 跑自包含的扩展测试（15 个文件）
 bun run --cwd vscode-extension test
+
+# 跑集成测试：自动起停 mock server（需要先有 bundled/foolcode.js）
+bun run --cwd vscode-extension test:integration
 
 # 一键构建：bun install（如需要）+ 单元测试 + CLI bundle + ripgrep 二进制 + VSIX
 bun vscode-extension/scripts/package.ts
