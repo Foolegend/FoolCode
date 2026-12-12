@@ -30,16 +30,16 @@ import treeKill from 'tree-kill'
 
 const IS_WIN = process.platform === 'win32'
 
-type ProcInfo = {
+export type ProcInfo = {
   pid: number
   ppid: number
   name: string
   cmd: string
 }
 
-type Action = 'list' | 'kill' | 'restart'
+export type Action = 'list' | 'kill' | 'restart'
 
-type Options = {
+export type Options = {
   action: Action
   name: string
   target: string
@@ -62,7 +62,7 @@ function fail(message: string): never {
   process.exit(1)
 }
 
-function parseArgs(argv: string[]): Options {
+export function parseArgs(argv: string[]): Options {
   const options: Options = {
     action: 'list',
     name: 'bun',
@@ -255,7 +255,7 @@ function listProcesses(): ProcInfo[] {
 }
 
 /** Compare names without the .exe suffix so --name bun works on both. */
-function normalizeName(name: string): string {
+export function normalizeName(name: string): string {
   return name.toLowerCase().replace(/\.exe$/, '')
 }
 
@@ -264,7 +264,7 @@ function normalizeName(name: string): string {
  * from (the CLI that invoked it, its shell, the editor) and everything it
  * spawned. Killing any of them ends the session that asked for the restart.
  */
-function protectedPids(procs: ProcInfo[]): Set<number> {
+export function protectedPids(procs: ProcInfo[]): Set<number> {
   const byPid = new Map<number, ProcInfo>()
   const children = new Map<number, number[]>()
   for (const proc of procs) {
@@ -300,7 +300,7 @@ function protectedPids(procs: ProcInfo[]): Set<number> {
  * source entry point). Stopping one ends the session that owns it, so these
  * are skipped unless the user explicitly asks for it.
  */
-function looksLikeFoolCode(proc: ProcInfo): boolean {
+export function looksLikeFoolCode(proc: ProcInfo): boolean {
   const cmd = proc.cmd.toLowerCase()
   return cmd.includes('foolcode.js') || cmd.includes('entrypoints/cli.tsx')
 }
@@ -312,12 +312,15 @@ type Skipped = {
   reason: string
 }
 
-type Selection = {
+export type Selection = {
   candidates: ProcInfo[]
   skipped: Skipped[]
 }
 
-function selectProcesses(procs: ProcInfo[], options: Options): Selection {
+export function selectProcesses(
+  procs: ProcInfo[],
+  options: Options,
+): Selection {
   const protectedSet = protectedPids(procs)
   const target = options.target.toLowerCase()
   const exclude = options.exclude.toLowerCase()
@@ -664,7 +667,9 @@ async function main(): Promise<void> {
   console.log(`log: ${logFile}`)
 }
 
-main().catch(error => {
-  console.error(error)
-  process.exit(1)
-})
+if (import.meta.main) {
+  main().catch(error => {
+    console.error(error)
+    process.exit(1)
+  })
+}

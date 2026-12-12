@@ -53,7 +53,7 @@ FoolCode 基于 **Bun + TypeScript** 构建，提供流式对话、工具调用�
 | `-p` 流式查询          | 可用（对接本地 Messages API mock）            |
 | 工具循环（tool loop）   | Bash `tool_use` 可执行并返回结果              |
 | 交互式 REPL            | 已移除（CLI 只保留无头模式）                  |
-| 单元测试（`bun test`）  | 961 通过（`test/` 覆盖 src、compat 与 phone-bridge） |
+| 单元测试（`bun test`）  | 977 通过（`test/` 覆盖 src、compat、scripts 与 phone-bridge） |
 
 端到端检查由扩展测试套件完成（`vscode-extension/test/`）：
 `bun run --cwd vscode-extension test` 跑 15 个自包含测试文件；
@@ -292,6 +292,7 @@ permissive 占位；剩下的缺口是运行时模块（`vscode-languageserver-*
 | 其它                     | frontmatter 解析、notebook 工具结果、git remote 解析、代码索引检测、早期输入捕获、PowerShell 只读校验、任务状态、限流文案、MCP 输出估算 |
 | phone-bridge             | `.env` 解析、bun 可执行路径/命令解析、CLI 启动参数与环境变量构建 |
 | compat                   | `FOOL_ANTHROPIC_*` → `ANTHROPIC_*` 映射、`CLAUDE_CODE_SSE_PORT` 桥接、`MACRO` 注入 |
+| scripts                  | `safe-restart` 的参数解析、受保护进程（自身/祖先/后代）、CLI 进程识别与筛选 |
 
 加新测试时：测试文件放 `test/` 下与被测模块同名的位置，import 用 `src/...` 别名
 （tsconfig 的 `paths`），例如 `import { formatDuration } from 'src/utils/format.js'`。
