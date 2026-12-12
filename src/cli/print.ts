@@ -1540,10 +1540,14 @@ function runHeadlessStreaming(
         connection.config.type === 'stdio' ||
         connection.config.type === undefined
       ) {
+        // The schema leaves `type` optional for backward compatibility
+        // (McpStdioServerConfigSchema), which stops TS from narrowing the
+        // union here. This branch is exactly the stdio case.
+        const stdio = connection.config as { command: string; args: string[] }
         config = {
           type: 'stdio' as const,
-          command: connection.config.command,
-          args: connection.config.args,
+          command: stdio.command,
+          args: stdio.args,
         }
       }
       const serverTools =
