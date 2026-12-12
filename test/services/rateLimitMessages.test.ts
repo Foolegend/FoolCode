@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from 'bun:test'
 
-import type { ClaudeAILimits } from 'src/services/claudeAiLimits.js'
+import type { ClaudeAILimits } from 'src/services/foolAiLimits.js'
 import {
   getRateLimitErrorMessage,
   getRateLimitMessage,

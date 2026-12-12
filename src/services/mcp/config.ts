@@ -39,7 +39,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
-import { fetchClaudeAIMcpConfigsIfEligible } from './claudeai.js'
+import { fetchClaudeAIMcpConfigsIfEligible } from './foolai.js'
 import { expandEnvVarsInString } from './envExpansion.js'
 import {
   type ConfigScope,

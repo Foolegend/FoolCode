@@ -323,7 +323,7 @@ permissive 占位；剩下的缺口是运行时模块（`vscode-languageserver-*
 
 四处小规模源码补丁：Commander 的选项 `-d2e` 在当前 Commander 中不是合法的短选项；
 `bootstrap/state.ts` 缺少其他模块会 import 的 `isReplBridgeActive()` 导出；
-`services/api/claude.ts` 与 `tools/AgentTool/runAgent.ts` 里两个生成器的
+`services/api/fool.ts` 与 `tools/AgentTool/runAgent.ts` 里两个生成器的
 `AsyncGenerator<T, void>` 改成 `AsyncGenerator<T>` —— `void` 返回类型会让
 `next.value` 收窄不出元素类型（TS 对 `done?: false` 不做联合收窄），运行时无影响。
 

@@ -2,7 +2,7 @@
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
 
 import { isEnvTruthy } from '../../utils/envUtils.js'
-import { FOOL_CODE_GUIDE_AGENT } from './built-in/claudeCodeGuideAgent.js'
+import { FOOL_CODE_GUIDE_AGENT } from './built-in/foolCodeGuideAgent.js'
 import { EXPLORE_AGENT } from './built-in/exploreAgent.js'
 import { GENERAL_PURPOSE_AGENT } from './built-in/generalPurposeAgent.js'
 import { PLAN_AGENT } from './built-in/planAgent.js'
