@@ -53,7 +53,7 @@ FoolCode 基于 **Bun + TypeScript** 构建，提供流式对话、工具调用�
 | `-p` 流式查询          | 可用（对接本地 Messages API mock）            |
 | 工具循环（tool loop）   | Bash `tool_use` 可执行并返回结果              |
 | 交互式 REPL            | 已移除（CLI 只保留无头模式）                  |
-| 单元测试（`bun test`）  | 988 通过（`test/` 覆盖 src、compat、scripts 与 phone-bridge） |
+| 单元测试（`bun test`）  | 999 通过（`test/` 覆盖 src、compat、scripts 与 phone-bridge） |
 
 端到端检查由扩展测试套件完成（`vscode-extension/test/`）：
 `bun run --cwd vscode-extension test` 跑 15 个自包含测试文件；
@@ -285,7 +285,7 @@ permissive 占位；剩下的缺口是运行时模块（`vscode-languageserver-*
 | PowerShell               | AST 类型映射、命令名分类、模块前缀剥离、重定向转换、命令名收集    |
 | 权限规则                 | 规则字符串解析、通配符匹配、只读命令的 flag 校验、权限规则引擎、危险规则检测、规则加载 |
 | 文本与展示               | 截断/换行（按终端列宽）、格式化、字符串工具、ANSI 转义序列、引号归一化、编辑补丁转换 |
-| API 与上下文             | 错误分类与重试判定、effort 等级、自动压缩阈值、API 轮次分组、媒体剥离、压缩边界标注 |
+| API 与上下文             | 错误分类与重试判定、effort 等级、自动压缩阈值、API 轮次分组、媒体剥离、压缩边界标注、微压缩 token 估算 |
 | 配置与调度               | 设置来源解析、设置文件解析与多来源合并、cron 解析与下次运行时间、插件依赖解析 |
 | 交互                     | keybinding 解析/校验/按键匹配、工具摘要、环境变量、hook 事件总线 |
 | 消息与上下文             | 消息 ID/UUID 派生、标签提取、空消息判定、合成消息识别、工具结果判定、拒绝文案、@mention 解析、记忆新鲜度、工具搜索模式与已发现工具提取、消息关系索引、消息归一化（分块重派生 UUID）与附件重排 |
