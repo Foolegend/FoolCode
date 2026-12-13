@@ -251,8 +251,11 @@
             let display = false
             if (!match) {
               // Mid-line $$...$$ (block tokens only match at line starts).
-              match = /^\$\$([\s\S]+?)\$\$/.exec(src)
-              display = true
+              const block = /^\$\$([\s\S]+?)\$\$/.exec(src)
+              if (block) {
+                match = block
+                display = true
+              }
             }
             if (!match) {
               match = /^\$(?!\s)((?:\\.|[^$\\])+?)(?<!\s)\$(?!\d)/.exec(src)
