@@ -8,6 +8,7 @@ import {
   isSafeOutputCommand,
   resolveToCanonical,
 } from 'src/tools/PowerShellTool/readOnlyValidation.js'
+import { getPlatform } from 'src/utils/platform.js'
 
 describe('resolveToCanonical', () => {
   test('lowercases the name', () => {
@@ -42,7 +43,16 @@ describe('isCwdChangingCmdlet', () => {
 
   test('detects the drive cmdlets', () => {
     expect(isCwdChangingCmdlet('New-PSDrive')).toBe(true)
+  })
+
+  // `ndr` is only an alias for New-PSDrive on Windows; off Windows it is an
+  // ordinary command and must not change path resolution.
+  test.skipIf(getPlatform() !== 'windows')('detects the ndr alias on Windows', () => {
     expect(isCwdChangingCmdlet('ndr')).toBe(true)
+  })
+
+  test.skipIf(getPlatform() === 'windows')('ignores the ndr alias off Windows', () => {
+    expect(isCwdChangingCmdlet('ndr')).toBe(false)
   })
 
   test('does not flag read-only cmdlets', () => {
