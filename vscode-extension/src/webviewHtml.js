@@ -11,6 +11,12 @@ function getChatHtml(webview, extensionUri) {
   const markedUri = webview.asWebviewUri(
     vscode.Uri.joinPath(extensionUri, 'media', 'vendor', 'marked.umd.js'),
   )
+  const katexScriptUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'media', 'vendor', 'katex', 'katex.min.js'),
+  )
+  const katexCssUri = webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'media', 'vendor', 'katex', 'katex.min.css'),
+  )
   const styleUri = webview.asWebviewUri(
     vscode.Uri.joinPath(extensionUri, 'media', 'chat.css'),
   )
@@ -28,6 +34,7 @@ function getChatHtml(webview, extensionUri) {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
+  <link rel="stylesheet" href="${katexCssUri}" />
   <link rel="stylesheet" href="${styleUri}" />
   <title>FoolCode</title>
 </head>
@@ -112,6 +119,7 @@ function getChatHtml(webview, extensionUri) {
       <div id="composer-hint" class="composer-hint"></div>
     </footer>
   </div>
+  <script nonce="${nonce}" src="${katexScriptUri}"></script>
   <script nonce="${nonce}" src="${markedUri}"></script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>

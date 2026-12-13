@@ -201,13 +201,113 @@
     return template.innerHTML
   }
 
+  // ------------------------------------------------------- math (KaTeX)
+
+  let mathQueue = []
+  let mathSeq = 0
+
+  // Math is emitted as a placeholder during parsing, then expanded after the
+  // HTML is sanitized. This keeps KaTeX's inline styles (the sanitizer strips
+  // them) while still treating user-authored markup as untrusted.
+  function registerMathExtensions() {
+    if (
+      !window.marked ||
+      typeof window.marked.use !== 'function' ||
+      typeof window.marked.parse !== 'function'
+    ) {
+      return
+    }
+    window.marked.use({
+      extensions: [
+        {
+          name: 'mathBlock',
+          level: 'block',
+          start(src) {
+            return src.indexOf('$$')
+          },
+          tokenizer(src) {
+            const match = /^\$\$([\s\S]+?)\$\$[ \t]*(?:\n|$)/.exec(src)
+            if (!match) return
+            const index = mathSeq++
+            mathQueue[index] = { tex: match[1].trim(), display: true }
+            return { type: 'mathBlock', raw: match[0], mathIndex: index }
+          },
+          renderer(token) {
+            return `<div data-fool-math="${token.mathIndex}"></div>`
+          },
+        },
+        {
+          name: 'mathInline',
+          level: 'inline',
+          start(src) {
+            const dollars = src.indexOf('$')
+            const escaped = src.indexOf('\\(')
+            if (dollars < 0) return escaped
+            if (escaped < 0) return dollars
+            return Math.min(dollars, escaped)
+          },
+          tokenizer(src) {
+            let match = /^\\\(([\s\S]+?)\\\)/.exec(src)
+            let display = false
+            if (!match) {
+              // Mid-line $$...$$ (block tokens only match at line starts).
+              match = /^\$\$([\s\S]+?)\$\$/.exec(src)
+              display = true
+            }
+            if (!match) {
+              match = /^\$(?!\s)((?:\\.|[^$\\])+?)(?<!\s)\$(?!\d)/.exec(src)
+            }
+            if (!match) return
+            const index = mathSeq++
+            mathQueue[index] = { tex: match[1].trim(), display }
+            return { type: 'mathInline', raw: match[0], mathIndex: index }
+          },
+          renderer(token) {
+            return `<span data-fool-math="${token.mathIndex}"></span>`
+          },
+        },
+      ],
+    })
+  }
+
+  registerMathExtensions()
+
+  function expandMath(html) {
+    if (typeof html !== 'string' || html.indexOf('data-fool-math=') < 0) {
+      return html
+    }
+    return html.replace(
+      /<(span|div) data-fool-math="(\d+)"><\/\1>/g,
+      (_, _tag, index) => {
+        const item = mathQueue[Number(index)]
+        if (!item) return ''
+        const raw = `<code>${escapeHtml(item.tex)}</code>`
+        if (!window.katex || typeof window.katex.renderToString !== 'function') {
+          return raw
+        }
+        try {
+          return window.katex.renderToString(item.tex, {
+            displayMode: item.display,
+            throwOnError: false,
+            output: 'htmlAndMathml',
+          })
+        } catch {
+          return raw
+        }
+      },
+    )
+  }
+
   function renderMarkdown(source) {
     const text = String(source == null ? '' : source)
     if (window.marked && typeof window.marked.parse === 'function') {
       try {
-        return sanitizeRenderedHtml(
+        mathQueue = []
+        mathSeq = 0
+        const html = sanitizeRenderedHtml(
           window.marked.parse(text, { gfm: true, breaks: true }),
         )
+        return expandMath(html)
       } catch {
         // Fall back to the small renderer below.
       }

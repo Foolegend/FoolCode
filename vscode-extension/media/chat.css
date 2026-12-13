@@ -497,6 +497,22 @@ textarea:focus-visible {
   margin: 10px 0;
 }
 
+/* math (KaTeX) */
+.md .katex {
+  font-size: 1.05em;
+}
+
+.md .katex-display {
+  margin: 0.5em 0;
+  padding: 0.1em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.md .katex-error {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
 .md code {
   font-family: var(--vscode-editor-font-family, monospace);
   font-size: 0.92em;
