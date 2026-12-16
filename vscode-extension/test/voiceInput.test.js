@@ -581,7 +581,9 @@ test('transcribeFile runs sherpa with a ready runtime and model', async () => {
           return { text: '你好世界' }
         }
       },
-      readWave() {
+      readWave(file, enableExternalBuffer) {
+        assert.strictEqual(file, 'fake.wav')
+        assert.strictEqual(enableExternalBuffer, false)
         return { sampleRate: 16000, samples: new Float32Array(1) }
       },
     }
