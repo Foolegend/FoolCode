@@ -703,7 +703,9 @@ async function transcribeSherpa(wavPath, sherpa, prepared, options = {}) {
       debug: 0,
     },
   })
-  const wave = sherpaLib.readWave(wavPath)
+  // Pass false so the addon copies samples into a normal V8 buffer; the default
+  // external buffer trips Electron's V8 ("External buffers are not allowed").
+  const wave = sherpaLib.readWave(wavPath, false)
   const stream = recognizer.createStream()
   stream.acceptWaveform(wave)
   let result
