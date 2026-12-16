@@ -22,6 +22,7 @@
     input: document.getElementById('input'),
     send: document.getElementById('send'),
     stop: document.getElementById('stop'),
+    voice: document.getElementById('voice'),
     slashMenu: document.getElementById('slash-menu'),
     changes: document.getElementById('changes'),
     changesToggle: document.getElementById('changes-toggle'),
@@ -59,6 +60,8 @@
     nearBottom: true,
     messageCount: 0,
     stopping: false,
+    voice: 'idle',
+    voiceDetail: '',
     lastStats: '',
     changesOpen: true,
     images: [],
@@ -554,6 +557,58 @@
     if (dom.input.setSelectionRange) dom.input.setSelectionRange(end, end)
     dom.input.scrollTop = dom.input.scrollHeight
     dom.hint.textContent = '已添加到输入框'
+  }
+
+  function setVoiceState(next, detail) {
+    const value =
+      next === 'starting' ||
+      next === 'recording' ||
+      next === 'transcribing' ||
+      next === 'loading'
+        ? next
+        : 'idle'
+    state.voice = value
+    state.voiceDetail = typeof detail === 'string' ? detail : ''
+    if (dom.voice) {
+      dom.voice.disabled =
+        value === 'starting' ||
+        value === 'transcribing' ||
+        value === 'loading'
+      dom.voice.classList.toggle('recording', value === 'recording')
+      dom.voice.classList.toggle('transcribing', value === 'transcribing')
+      const label =
+        value === 'recording'
+          ? '停止录音'
+          : value === 'transcribing'
+            ? '正在识别语音'
+            : value === 'loading'
+              ? '正在准备语音模型'
+              : value === 'starting'
+                ? '正在启动录音'
+                : '语音输入'
+      dom.voice.title = label
+      dom.voice.setAttribute('aria-label', label)
+    }
+    updateComposerHint()
+  }
+
+  /** Insert recognized speech at the current caret position. */
+  function insertVoiceText(text) {
+    const value = typeof text === 'string' ? text : ''
+    if (!value) return
+    const current = dom.input.value
+    const start =
+      dom.input.selectionStart == null ? current.length : dom.input.selectionStart
+    const end =
+      dom.input.selectionEnd == null ? start : dom.input.selectionEnd
+    dom.input.value = current.slice(0, start) + value + current.slice(end)
+    const caret = start + value.length
+    if (dom.input.setSelectionRange) dom.input.setSelectionRange(caret, caret)
+    closeSlashMenu()
+    autoResize()
+    updateSendState()
+    dom.input.focus()
+    dom.input.scrollTop = dom.input.scrollHeight
   }
 
   // Full-size preview for images in the transcript and attachment strip.
@@ -1572,6 +1627,22 @@
   }
 
   function updateComposerHint() {
+    if (state.voice === 'starting') {
+      dom.hint.textContent = '正在启动录音…'
+      return
+    }
+    if (state.voice === 'recording') {
+      dom.hint.textContent = '正在录音…再次点击麦克风停止'
+      return
+    }
+    if (state.voice === 'loading') {
+      dom.hint.textContent = state.voiceDetail || '正在准备离线语音模型…'
+      return
+    }
+    if (state.voice === 'transcribing') {
+      dom.hint.textContent = state.voiceDetail || '正在识别语音…'
+      return
+    }
     if (state.status === 'working') {
       dom.hint.textContent = state.heartbeatSummary
         ? `FoolCode is working — ${state.heartbeatSummary} — press Stop to interrupt.`
@@ -2093,6 +2164,16 @@
       case 'appendComposer':
         appendComposerText(message.text)
         break
+      case 'voiceState':
+        setVoiceState(message.state, message.detail)
+        break
+      case 'voiceText':
+        insertVoiceText(message.text)
+        break
+      case 'voiceError':
+        setVoiceState('idle')
+        addSystemNote(`语音输入失败：${message.message}`, 'warn')
+        break
       case 'permissionRequest':
         addPermissionCard(message)
         break
@@ -2340,6 +2421,16 @@
     closeSlashMenu()
   })
 
+  if (dom.voice) {
+    dom.voice.addEventListener('click', () => {
+      if (state.voice === 'recording') {
+        post({ type: 'voiceStop' })
+        return
+      }
+      if (state.voice !== 'idle') return
+      post({ type: 'voiceStart' })
+    })
+  }
   dom.send.addEventListener('click', sendCurrentInput)
   dom.stop.addEventListener('click', () => {
     if (state.stopping) return

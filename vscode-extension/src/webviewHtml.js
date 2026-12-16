@@ -113,6 +113,14 @@ function getChatHtml(webview, extensionUri) {
         spellcheck="false"
       ></textarea>
       <div class="composer-actions">
+        <button id="voice" class="icon-button voice-button" type="button" title="语音输入" aria-label="语音输入">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5.5" y="1.5" width="5" height="8" rx="2.5"></rect>
+            <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0"></path>
+            <path d="M8 12v2.5"></path>
+            <path d="M5.5 14.5h5"></path>
+          </svg>
+        </button>
         <button id="stop" class="stop-button" hidden>Stop</button>
         <button id="send" class="send-button" disabled>Send</button>
       </div>

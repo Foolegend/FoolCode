@@ -10,6 +10,12 @@ const { FoolCodeSession } = require('./foolcodeSession')
 const { IdeServer } = require('./ideServer')
 const { VSCodeIdeHost } = require('./vscodeIdeHost')
 const { getChatHtml } = require('./webviewHtml')
+const {
+  createRecorder,
+  loadVoiceConfig,
+  transcribeFile,
+  voiceNeedsDownload,
+} = require('./voiceInput')
 const { ensureModelSettings } = require('./modelSettings')
 const {
   loadProviders,
@@ -314,6 +320,9 @@ class ChatViewProvider {
     this.heartbeatIntervalMs = 0
     this.statusBar = undefined
     this.toastMilestones = new Set()
+    // Voice input: at most one recording at a time; the webview toggles it.
+    this.voiceRecorder = undefined
+    this.voiceState = 'idle'
   }
 
   findProvider(providerId) {
@@ -518,6 +527,7 @@ class ChatViewProvider {
     return () => {
       this.surfaces.delete(surface)
       listener.dispose()
+      if (this.surfaces.size === 0) this.cancelVoice()
     }
   }
 
@@ -536,6 +546,9 @@ class ChatViewProvider {
       surface.post({ type: 'commands', ...this.commandsPayload })
     }
     surface.post({ type: 'status', status: this.status })
+    if (this.voiceState !== 'idle') {
+      surface.post({ type: 'voiceState', state: this.voiceState })
+    }
     // A panel that is opened (or reloaded) mid-turn must show how far along
     // the turn already is, not just "working".
     if (this.heartbeat.active) {
@@ -656,6 +669,125 @@ class ChatViewProvider {
     this.output.appendLine(`[error] ${message}`)
   }
 
+  postVoiceState(state) {
+    this.voiceState = state
+    this.post({ type: 'voiceState', state }, false)
+  }
+
+  postVoiceError(error) {
+    const message =
+      error && error.message ? error.message : String(error || '未知错误')
+    this.output.appendLine(`[voice] ${message}`)
+    this.post({ type: 'voiceError', message }, false)
+  }
+
+  async handleVoiceStart() {
+    if (this.disposed || this.voiceState !== 'idle') return
+    let recorder
+    try {
+      recorder = createRecorder()
+    } catch (error) {
+      this.postVoiceError(error)
+      return
+    }
+    this.voiceRecorder = recorder
+    this.postVoiceState('starting')
+    try {
+      await recorder.start()
+    } catch (error) {
+      if (this.voiceRecorder !== recorder) return
+      this.voiceRecorder = undefined
+      recorder.cancel()
+      this.postVoiceState('idle')
+      this.postVoiceError(error)
+      return
+    }
+    if (this.voiceRecorder !== recorder || this.disposed) {
+      recorder.cancel()
+      return
+    }
+    this.postVoiceState('recording')
+  }
+
+  async handleVoiceStop() {
+    const recorder = this.voiceRecorder
+    if (!recorder || this.voiceState !== 'recording') return
+    this.voiceRecorder = undefined
+    this.postVoiceState('transcribing')
+    let text = ''
+    try {
+      const wavPath = await recorder.stop()
+      const config = loadVoiceConfig(configHomePath())
+      if (config.error) this.output.appendLine(`[voice] ${config.error}`)
+      const postLoading = detail => {
+        this.post({ type: 'voiceState', state: 'loading', detail }, false)
+      }
+      const postTranscribing = detail => {
+        this.post({ type: 'voiceState', state: 'transcribing', detail }, false)
+      }
+      if (voiceNeedsDownload(config)) {
+        let lastDetailAt = 0
+        text = await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: 'FoolCode 离线语音模型',
+            cancellable: true,
+          },
+          (progress, token) => {
+            const controller = new AbortController()
+            token.onCancellationRequested(() => controller.abort())
+            return transcribeFile(wavPath, config, {
+              signal: controller.signal,
+              onStatus: detail => {
+                if (!detail) return
+                progress.report({ message: detail })
+                if (detail.includes('下载')) postLoading(detail)
+                else postTranscribing(detail)
+              },
+              onProgress: info => {
+                if (!info || !info.message) return
+                const now = Date.now()
+                if (!info.done && now - lastDetailAt < 250) return
+                lastDetailAt = now
+                progress.report({ message: info.message })
+                postLoading(info.message)
+              },
+            })
+          },
+        )
+      } else {
+        text = await transcribeFile(wavPath, config, {
+          onStatus: detail => {
+            if (detail) postTranscribing(detail)
+          },
+        })
+      }
+    } catch (error) {
+      recorder.cleanup()
+      this.postVoiceState('idle')
+      this.postVoiceError(error)
+      return
+    }
+    recorder.cleanup()
+    if (this.disposed) return
+    if (text && text.trim()) {
+      this.post({ type: 'voiceText', text: text.trim() }, false)
+    } else {
+      this.postVoiceError('没有识别到语音内容。')
+    }
+    this.postVoiceState('idle')
+  }
+
+  cancelVoice() {
+    if (!this.voiceRecorder) return
+    this.voiceRecorder.cancel()
+    this.voiceRecorder = undefined
+    if (!this.disposed && this.voiceState !== 'idle') {
+      this.post({ type: 'voiceState', state: 'idle' }, false)
+    }
+    this.voiceState = 'idle'
+  }
+
   configPayload() {
     const config = readConfig()
     const source = resolveBundledCli(this.context)
@@ -684,6 +816,12 @@ class ChatViewProvider {
     switch (message.type) {
       case 'send':
         this.handleSend(message.text, message.images)
+        break
+      case 'voiceStart':
+        void this.handleVoiceStart()
+        break
+      case 'voiceStop':
+        void this.handleVoiceStop()
         break
       case 'openTab':
         this.openChatTab()
@@ -2820,6 +2958,7 @@ class ChatViewProvider {
 
   dispose() {
     this.disposed = true
+    this.cancelVoice()
     this.sessionEpoch += 1
     if (this.interruptTimer) {
       clearTimeout(this.interruptTimer)

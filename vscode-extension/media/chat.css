@@ -1283,7 +1283,30 @@ textarea:focus-visible {
 .composer-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 8px;
+}
+
+.voice-button {
+  color: var(--vscode-foreground);
+  background: transparent;
+}
+
+.voice-button.recording {
+  color: var(--vscode-editorError-foreground, #f14c4c);
+  border-color: var(--vscode-editorError-foreground, #f14c4c);
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+.voice-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@keyframes voice-pulse {
+  50% {
+    opacity: 0.4;
+  }
 }
 
 .send-button {

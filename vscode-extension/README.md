@@ -63,6 +63,9 @@
 - **粘贴图片**：在输入框粘贴 PNG/JPEG/GIF/WebP。每条消息最多 5 张图，单张不超过 5 MB；
   发送前和记录中都会显示缩略图。图片以 `image` 内容块发送，所以配置的
   模型/供应商必须支持视觉能力。
+- **语音输入**（Windows / Linux）：输入框右侧的麦克风按钮，点击开始录音、再点一次结束，
+  识别结果会插入到光标处。默认使用离线的 sherpa-onnx + SenseVoice（首次使用自动下载
+  运行时和模型），也可以在 `~/.fool/voice.json` 里切换引擎或配置 Whisper 兼容接口，见下文。
 - **斜杠菜单**：在输入框输入 `/` 即可搜索 CLI 暴露的命令与技能（内置命令，加上
   `<workspace>/.fool/commands`、`<workspace>/.fool/skills` 和 `~/.fool/...`）。条目会显示
   描述/参数提示；按 Enter/Tab 插入 `/<name> `。列表来自 SDK 的 `initialize` 控制请求，
@@ -137,6 +140,59 @@ CLI 在工具执行期间不产生任何输出，只在结束时才回一条结�
   在干什么，而不是从零开始等。
 
 心跳是纯客户端计时：它不改变 CLI 的行为，也不新增任何 CLI 协议。
+
+### 语音输入
+
+VS Code 不允许扩展的 webview 直接访问麦克风，所以录音在扩展宿主进程里完成，
+录成 16 kHz 单声道 16-bit WAV 后再转成文字：
+
+- **Windows**：PowerShell（WinMM MCI）；
+- **Linux**：按顺序探测 `arecord`（alsa-utils）、`pw-record`（PipeWire）、
+  `parecord`（PulseAudio）、`ffmpeg`（pulse / alsa），取第一个能产出音频的工具，
+  原始 PCM 在扩展里包装成 WAV。需要桌面会话；纯 headless / Remote-SSH 读不到本地麦克风。
+
+识别引擎按以下顺序自动选择（可用 `voice.json` 的 `engine` 指定）：
+
+1. **sherpa-onnx + SenseVoice（默认，离线）**：本地已有模型时直接使用；首次使用时
+   扩展会自动把 sherpa-onnx 运行时（约 25 MB）和 SenseVoice int8 模型（约 237 MB）
+   下载到 `~/.fool/voice/`（或 `$FOOL_CONFIG_DIR/voice/`），之后完全离线运行。
+   中文/英文混说、带标点，CPU 上几秒音频不到 1 秒。Windows/Linux x64/arm64 都有预编译
+   运行时。
+2. **`asr` 在线接口**：`voice.json` 配置了 `asr` 且 sherpa 模型未就绪时，使用任意
+   OpenAI 兼容的 `/audio/transcriptions` 接口（例如 OpenAI Whisper、Groq）。
+3. **Windows 自带识别**：仅在 Windows 上，`engine: "sapi"`，或没有 sherpa 模型/在线
+   配置且关闭了下载时，回退到 `System.Speech`（完全离线、无需配置，但准确率一般）。
+
+`~/.fool/voice.json`（或 `$FOOL_CONFIG_DIR/voice.json`）全部可选，默认值如下：
+
+```json
+{
+  "language": "zh",
+  "engine": "auto",
+  "sherpa": {
+    "modelDir": "~/.fool/voice/models/sense-voice",
+    "runtimeDir": "~/.fool/voice/runtime",
+    "numThreads": 2,
+    "registry": "https://registry.npmmirror.com",
+    "download": true
+  },
+  "asr": {
+    "baseUrl": "https://api.openai.com/v1",
+    "apiKey": "sk-...",
+    "model": "whisper-1"
+  }
+}
+```
+
+- `language` 用于本地识别（SenseVoice 支持 `zh` / `en` / `ja` / `ko` / `yue` / `auto`）；
+- `sherpa.modelDir` 可指向手动放好的模型目录（含 `model.int8.onnx` 和 `tokens.txt`），
+  存在时不会下载；
+- `sherpa.registry` 是运行时 npm 包的下载源，失败会自动回退 `registry.npmjs.org`；
+  模型默认从 `hf-mirror.com` 下载，失败自动回退 `huggingface.co`；
+- `sherpa.download: false` 禁止任何自动下载；
+- `engine` 可选 `auto` / `sherpa` / `sapi` / `whisper`。
+
+首次下载会弹出带进度的通知，可以取消。支持 Windows 和 Linux 平台录制。
 
 首次激活时，如果在该文件、进程环境、扩展会加载的任何 `.env`、或 `settings.json` 的
 `providers` 里都没找到凭据，扩展会往 `providers` 写入一个供应商模板
