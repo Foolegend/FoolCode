@@ -69,6 +69,14 @@ const {
   mentionForSelection,
 } = require('./composerReference')
 const {
+  normalizeFiles,
+  buildFileMentions,
+  collectPickedAttachments,
+  writeDroppedUploads,
+  parseUriList,
+  resolveUriTargets,
+} = require('./attachments')
+const {
   splitLines,
   computeHunks,
   hunkSignature,
@@ -323,6 +331,7 @@ class ChatViewProvider {
     // Voice input: at most one recording at a time; the webview toggles it.
     this.voiceRecorder = undefined
     this.voiceState = 'idle'
+    this.pickingAttachments = false
   }
 
   findProvider(providerId) {
@@ -521,7 +530,7 @@ class ChatViewProvider {
         this.sendInitialState(surface)
         this.flushComposerTo(surface)
       } else {
-        this.onWebviewMessage(message)
+        this.onWebviewMessage(message, surface)
       }
     })
     return () => {
@@ -811,11 +820,20 @@ class ChatViewProvider {
     this.post({ type: 'config', config: this.configPayload() }, false)
   }
 
-  onWebviewMessage(message) {
+  onWebviewMessage(message, surface) {
     if (!message || typeof message !== 'object') return
     switch (message.type) {
       case 'send':
-        this.handleSend(message.text, message.images)
+        this.handleSend(message.text, message.images, message.files)
+        break
+      case 'pickAttachments':
+        void this.handlePickAttachments(surface)
+        break
+      case 'dropAttachments':
+        void this.handleDropAttachments(surface, message.paths, message.uris)
+        break
+      case 'dropUploads':
+        void this.handleDropUploads(surface, message.files)
         break
       case 'voiceStart':
         void this.handleVoiceStart()
@@ -905,10 +923,133 @@ class ChatViewProvider {
     }
   }
 
-  async handleSend(text, images) {
+  /** Ask VS Code for files and send the picked ones back to the composer. */
+  async handlePickAttachments(surface) {
+    if (this.pickingAttachments) return
+    this.pickingAttachments = true
+    let uris
+    try {
+      uris = await vscode.window.showOpenDialog({
+        canSelectMany: true,
+        canSelectFiles: true,
+        canSelectFolders: false,
+        title: '添加附件',
+        openLabel: '添加',
+        defaultUri: vscode.Uri.file(this.sessionCwd()),
+      })
+    } finally {
+      this.pickingAttachments = false
+    }
+    if (!surface) return
+    if (!uris || uris.length === 0) {
+      surface.post({ type: 'attachmentsPicked', items: [], warnings: [] })
+      return
+    }
+    const { items, warnings } = await collectPickedAttachments(
+      uris.map(uri => uri.fsPath),
+    )
+    surface.post({ type: 'attachmentsPicked', items, warnings })
+  }
+
+  /** Resolve paths/uris/file uploads into attachment items for the composer. */
+  async attachmentsFromTargets(paths, uris, uploads) {
+    const targets = []
+    for (const raw of Array.isArray(paths) ? paths : []) {
+      if (typeof raw !== 'string' || !raw) continue
+      targets.push(
+        path.isAbsolute(raw) ? raw : path.resolve(this.sessionCwd(), raw),
+      )
+    }
+    for (const target of resolveUriTargets(uris)) targets.push(target)
+    const warnings = []
+    if (Array.isArray(uploads) && uploads.length > 0) {
+      const written = writeDroppedUploads(uploads)
+      warnings.push(...written.warnings)
+      targets.push(...written.paths)
+    }
+    if (targets.length === 0) return { items: [], warnings }
+    const result = await collectPickedAttachments(targets)
+    return {
+      items: result.items,
+      warnings: [...warnings, ...result.warnings],
+    }
+  }
+
+  /**
+   * Attachments dropped onto the composer. The webview can only see File
+   * paths / uri-list entries, so resolve them to local paths here and reuse
+   * the same image/@file pipeline as the file picker.
+   */
+  async handleDropAttachments(surface, paths, uris) {
+    const targets = []
+    for (const raw of Array.isArray(paths) ? paths : []) {
+      if (typeof raw !== 'string' || !raw) continue
+      if (path.isAbsolute(raw)) {
+        targets.push(raw)
+      } else {
+        targets.push(path.resolve(this.sessionCwd(), raw))
+      }
+    }
+    for (const target of resolveUriTargets(uris)) targets.push(target)
+    if (!surface) return
+    if (targets.length === 0) {
+      const types = Array.isArray(uris) ? uris.join(', ') : ''
+      surface.post({
+        type: 'attachmentsPicked',
+        items: [],
+        warnings: [
+          `无法解析拖入的路径${types ? `（${types.slice(0, 120)}）` : ''}。`,
+        ],
+      })
+      return
+    }
+    try {
+      const { items, warnings } = await collectPickedAttachments(targets)
+      surface.post({ type: 'attachmentsPicked', items, warnings })
+    } catch (error) {
+      surface.post({
+        type: 'attachmentsPicked',
+        items: [],
+        warnings: [`添加拖入的附件失败：${error && error.message ? error.message : error}`],
+      })
+    }
+  }
+
+  /** Files dropped from the OS without a readable path: persist and attach. */
+  async handleDropUploads(surface, files) {
+    if (!surface) return
+    try {
+      const { paths, warnings: writeWarnings } = writeDroppedUploads(files)
+      if (paths.length === 0) {
+        if (writeWarnings.length > 0) {
+          surface.post({
+            type: 'attachmentsPicked',
+            items: [],
+            warnings: writeWarnings,
+          })
+        }
+        return
+      }
+      const { items, warnings } = await collectPickedAttachments(paths)
+      surface.post({
+        type: 'attachmentsPicked',
+        items,
+        warnings: [...writeWarnings, ...warnings],
+      })
+    } catch (error) {
+      surface.post({
+        type: 'attachmentsPicked',
+        items: [],
+        warnings: [`添加拖入的附件失败：${error && error.message ? error.message : error}`],
+      })
+    }
+  }
+
+  async handleSend(text, images, files) {
     const userText = typeof text === 'string' ? text.trim() : ''
     const imageList = normalizeImages(images)
-    if (!userText && imageList.length === 0) return
+    const fileList = normalizeFiles(files)
+    if (!userText && imageList.length === 0 && fileList.length === 0) return
 
     this.stopRequested = false
     const session = await this.ensureSession()
@@ -920,7 +1061,12 @@ class ChatViewProvider {
     const selection = readConfig().includeSelection
       ? this.selectionContext()
       : ''
-    const promptText = selection ? `${selection}\n\n${userText}` : userText
+    const mentionText = buildFileMentions(fileList, this.sessionCwd())
+    const promptParts = []
+    if (selection) promptParts.push(selection)
+    if (mentionText) promptParts.push(mentionText)
+    if (userText) promptParts.push(userText)
+    const promptText = promptParts.join('\n\n')
 
     const content = []
     for (const image of imageList) {
@@ -940,7 +1086,12 @@ class ChatViewProvider {
       content.push({ type: 'text', text: promptText })
     }
 
-    this.post({ type: 'userMessage', text: userText, images: imageList })
+    this.post({
+      type: 'userMessage',
+      text: userText,
+      images: imageList,
+      files: fileList,
+    })
     this.postStatus('working')
     const written = session.sendUserMessage(content)
     if (!written) {
@@ -2983,9 +3134,100 @@ class ChatViewProvider {
   }
 }
 
+/**
+ * Native tree drop target. VS Code disables pointer events on webview iframes
+ * while dragging resources from its Explorer, so those drags never reach the
+ * chat webview. This small view receives them through the tree drag-and-drop
+ * API instead and forwards the files to the composer.
+ */
+function registerAttachmentDropView(context, provider) {
+  const DROP_HINT = { id: 'hint' }
+  const changed = new vscode.EventEmitter()
+  let hintText = '拖文件到这里添加为附件（同步到输入框）'
+  const treeProvider = {
+    onDidChangeTreeData: changed.event,
+    getTreeItem() {
+      const item = new vscode.TreeItem(
+        hintText,
+        vscode.TreeItemCollapsibleState.None,
+      )
+      item.iconPath = new vscode.ThemeIcon('cloud-upload')
+      item.tooltip = '拖放文件到这里，效果等同于输入框的回形针按钮'
+      return item
+    },
+    getChildren(element) {
+      return element ? [] : [DROP_HINT]
+    },
+  }
+  const controller = {
+    dragMimeTypes: [],
+    dropMimeTypes: ['text/uri-list', 'files'],
+    async handleDrop(target, dataTransfer) {
+      const uris = []
+      const uploads = []
+      try {
+        const uriItem = dataTransfer.get('text/uri-list')
+        if (uriItem) {
+          const text = await uriItem.asString()
+          for (const uri of parseUriList(text)) uris.push(uri)
+        }
+      } catch {
+        // ignore malformed uri lists
+      }
+      try {
+        const filesItem = dataTransfer.get('files')
+        if (filesItem) {
+          const file = filesItem.asFile ? filesItem.asFile() : undefined
+          if (file) {
+            if (file.uri) {
+              uris.push(file.uri.toString())
+            } else if (typeof file.data === 'function') {
+              const bytes = await file.data()
+              uploads.push({
+                name: file.name || 'attachment',
+                data: Buffer.from(bytes).toString('base64'),
+              })
+            }
+          }
+        }
+      } catch {
+        // ignore unreadable dropped files
+      }
+      try {
+        const { items, warnings } = await provider.attachmentsFromTargets(
+          [],
+          uris,
+          uploads,
+        )
+        if (items.length > 0) {
+          provider.post({ type: 'attachmentsPicked', items, warnings }, false)
+          hintText = `已添加 ${items.length} 个附件，可继续拖入`
+        } else if (warnings.length > 0) {
+          hintText = warnings[0]
+        } else {
+          hintText = '未识别到可添加的文件'
+        }
+      } catch (error) {
+        hintText =
+          '添加失败：' + (error && error.message ? error.message : error)
+      }
+      changed.fire(undefined)
+      return true
+    },
+  }
+  const view = vscode.window.createTreeView('foolcode.attachmentDropZone', {
+    treeDataProvider: treeProvider,
+    dragAndDropController: controller,
+    showCollapseAll: false,
+    canSelectMany: false,
+  })
+  context.subscriptions.push(view, changed)
+}
+
 function activate(context) {
   const output = vscode.window.createOutputChannel(OUTPUT_CHANNEL)
   const provider = new ChatViewProvider(context, output)
+  registerAttachmentDropView(context, provider)
 
   // The status bar carries the heartbeat, so the user sees how long the
   // current turn has been running even when the chat panel is in the

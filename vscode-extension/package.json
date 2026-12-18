@@ -32,7 +32,8 @@
     "onCommand:foolcode.addFileToInput",
     "onCommand:foolcode.addSelectionToInput",
     "onCommand:foolcode.diff.accept",
-    "onCommand:foolcode.diff.reject"
+    "onCommand:foolcode.diff.reject",
+    "onView:foolcode.attachmentDropZone"
   ],
   "contributes": {
     "viewsContainers": {
@@ -51,6 +52,13 @@
           "id": "foolcode.chatView",
           "name": "Chat",
           "icon": "media/icon.svg"
+        },
+        {
+          "type": "tree",
+          "id": "foolcode.attachmentDropZone",
+          "name": "附件拖放",
+          "icon": "$(cloud-upload)",
+          "initialSize": 2
         }
       ]
     },

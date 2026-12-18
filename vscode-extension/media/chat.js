@@ -6,6 +6,15 @@
 
   const MAX_IMAGES = 5
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+  const MAX_FILES = 10
+  const MAX_DROP_FILE_BYTES = 5 * 1024 * 1024
+  const IMAGE_MEDIA_TYPES = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+  }
   const CUSTOM_MODEL = '__custom__'
   const ALLOWED_IMAGE_TYPES = new Set([
     'image/png',
@@ -22,6 +31,7 @@
     input: document.getElementById('input'),
     send: document.getElementById('send'),
     stop: document.getElementById('stop'),
+    attach: document.getElementById('attach'),
     voice: document.getElementById('voice'),
     slashMenu: document.getElementById('slash-menu'),
     changes: document.getElementById('changes'),
@@ -32,6 +42,8 @@
     changesAcceptAll: document.getElementById('changes-accept-all'),
     changesRejectAll: document.getElementById('changes-reject-all'),
     attachments: document.getElementById('attachments'),
+    composer: document.getElementById('composer'),
+    dropOverlay: document.getElementById('drop-overlay'),
     hint: document.getElementById('composer-hint'),
     statusDot: document.getElementById('status-dot'),
     statusText: document.getElementById('status-text'),
@@ -65,6 +77,7 @@
     lastStats: '',
     changesOpen: true,
     images: [],
+    files: [],
     controlCommands: [],
     initCommands: [],
     skillNames: new Set(),
@@ -464,9 +477,38 @@
     return out
   }
 
-  function addUserMessage(text, images) {
+  function normalizeFiles(files) {
+    const list = Array.isArray(files) ? files : []
+    const out = []
+    const seen = new Set()
+    for (const file of list) {
+      if (out.length >= MAX_FILES) break
+      if (!file || typeof file !== 'object') continue
+      const filePath = typeof file.path === 'string' ? file.path.trim() : ''
+      if (!filePath || seen.has(filePath)) continue
+      seen.add(filePath)
+      out.push({
+        path: filePath,
+        name:
+          typeof file.name === 'string' && file.name
+            ? file.name
+            : filePath.split(/[\\/]/).pop() || filePath,
+      })
+    }
+    return out
+  }
+
+  function fileBadge(name) {
+    const value = String(name || '')
+    const dot = value.lastIndexOf('.')
+    if (dot <= 0 || dot === value.length - 1) return 'FILE'
+    return value.slice(dot + 1).slice(0, 4).toUpperCase()
+  }
+
+  function addUserMessage(text, images, files) {
     const message = appendMessage('user')
     const list = normalizeImages(images)
+    const fileList = normalizeFiles(files)
     if (list.length > 0) {
       const wrap = document.createElement('div')
       wrap.className = 'user-images'
@@ -484,13 +526,32 @@
       }
       message.blocks.appendChild(wrap)
     }
+    if (fileList.length > 0) {
+      const wrap = document.createElement('div')
+      wrap.className = 'user-files'
+      for (const file of fileList) {
+        const chip = document.createElement('span')
+        chip.className = 'user-file'
+        chip.title = file.path
+        const badge = document.createElement('span')
+        badge.className = 'user-file-badge'
+        badge.textContent = fileBadge(file.name)
+        const name = document.createElement('span')
+        name.className = 'user-file-name'
+        name.textContent = file.name
+        chip.appendChild(badge)
+        chip.appendChild(name)
+        wrap.appendChild(chip)
+      }
+      message.blocks.appendChild(wrap)
+    }
     if (text) {
       const pre = document.createElement('div')
       pre.className = 'user-text'
       pre.textContent = text
       message.blocks.appendChild(pre)
     }
-    if (text || list.length > 0) {
+    if (text || list.length > 0 || fileList.length > 0) {
       // Clicking a sent message loads it back into the composer so the user
       // can review, edit, and send it again.
       message.bubble.classList.add('user-restorable')
@@ -501,7 +562,7 @@
         }
         const selection = window.getSelection ? window.getSelection() : null
         if (selection && selection.toString()) return
-        restoreUserMessage(text || '', list)
+        restoreUserMessage(text || '', list, fileList)
       })
       const resend = document.createElement('button')
       resend.className = 'msg-resend'
@@ -510,17 +571,19 @@
       resend.title = '载入到输入框，编辑后重新发送'
       resend.addEventListener('click', event => {
         event.stopPropagation()
-        restoreUserMessage(text || '', list)
+        restoreUserMessage(text || '', list, fileList)
       })
       message.bubble.appendChild(resend)
     }
     scrollToBottom(true)
   }
 
-  function restoreUserMessage(text, images) {
+  function restoreUserMessage(text, images, files) {
     const restored = normalizeImages(images)
+    const restoredFiles = normalizeFiles(files)
     const draft = dom.input.value
-    const hasDraft = draft.trim().length > 0 || state.images.length > 0
+    const hasDraft =
+      draft.trim().length > 0 || state.images.length > 0 || state.files.length > 0
     if (hasDraft) {
       if (text) dom.input.value = `${draft.replace(/\s*$/, '')}\n\n${text}`
     } else {
@@ -531,6 +594,13 @@
       if (seen.has(image.data)) continue
       seen.add(image.data)
       state.images.push(image)
+    }
+    const seenPaths = new Set(state.files.map(file => file.path))
+    for (const file of restoredFiles) {
+      if (state.files.length >= MAX_FILES) break
+      if (seenPaths.has(file.path)) continue
+      seenPaths.add(file.path)
+      state.files.push(file)
     }
     renderAttachments()
     autoResize()
@@ -1904,6 +1974,7 @@
     state.stopping = false
     state.lastStats = ''
     state.images = []
+    state.files = []
     renderAttachments()
     state.controlCommands = []
     state.initCommands = []
@@ -2166,8 +2237,11 @@
         updateBadges()
         break
       case 'userMessage':
-        addUserMessage(message.text, message.images)
+        addUserMessage(message.text, message.images, message.files)
         setStatus('working')
+        break
+      case 'attachmentsPicked':
+        addPickedAttachments(message)
         break
       case 'event':
         handleEvent(message.event, message.interrupted === true)
@@ -2215,7 +2289,7 @@
           if (!item || typeof item !== 'object') continue
           switch (item.type) {
             case 'userMessage':
-              addUserMessage(item.text, item.images)
+              addUserMessage(item.text, item.images, item.files)
               break
             case 'event':
               handleEvent(item.event, item.interrupted === true)
@@ -2259,31 +2333,105 @@
   function updateSendState() {
     dom.send.disabled =
       state.status === 'working' ||
-      (!dom.input.value.trim() && state.images.length === 0)
+      (!dom.input.value.trim() &&
+        state.images.length === 0 &&
+        state.files.length === 0)
   }
 
   function renderAttachments() {
     if (!dom.attachments) return
-    if (state.images.length === 0) {
+    if (state.images.length === 0 && state.files.length === 0) {
       dom.attachments.hidden = true
       dom.attachments.innerHTML = ''
       return
     }
     dom.attachments.hidden = false
-    dom.attachments.innerHTML = state.images
+    const images = state.images
       .map(
         (image, index) =>
           `<div class="attachment" title="${escapeAttr(image.name || 'Pasted image')}">` +
-          `<img src="data:${escapeAttr(image.mediaType)};base64,${image.data}" alt="${escapeAttr(image.name || 'Pasted image')}">` +
-          `<button class="attachment-remove" data-index="${index}" title="Remove image">✕</button>` +
+          `<img src="data:${escapeAttr(image.mediaType)};base64,${escapeAttr(image.data)}" alt="${escapeAttr(image.name || 'Pasted image')}">` +
+          `<button class="attachment-remove" data-kind="image" data-index="${index}" title="Remove image">✕</button>` +
           '</div>',
       )
       .join('')
+    const files = state.files
+      .map(
+        (file, index) =>
+          `<div class="attachment attachment-file" title="${escapeAttr(file.path)}">` +
+          `<span class="attachment-file-badge">${escapeHtml(fileBadge(file.name))}</span>` +
+          `<span class="attachment-file-name">${escapeHtml(file.name)}</span>` +
+          `<button class="attachment-remove" data-kind="file" data-index="${index}" title="移除附件">✕</button>` +
+          '</div>',
+      )
+      .join('')
+    dom.attachments.innerHTML = images + files
+  }
+
+  function addPickedAttachments(message) {
+    const items = Array.isArray(message.items) ? message.items : []
+    let changed = false
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue
+      if (item.kind === 'image') {
+        const mediaType = ALLOWED_IMAGE_TYPES.has(item.mediaType)
+          ? item.mediaType
+          : ''
+        if (!mediaType || typeof item.data !== 'string' || !item.data) continue
+        if (state.images.length >= MAX_IMAGES) {
+          addSystemNote(`每条消息最多 ${MAX_IMAGES} 张图片。`, 'warn')
+          continue
+        }
+        state.images.push({
+          mediaType,
+          data: item.data,
+          name:
+            typeof item.name === 'string' && item.name ? item.name : 'image',
+        })
+        changed = true
+      } else if (item.kind === 'file') {
+        const filePath = typeof item.path === 'string' ? item.path : ''
+        if (!filePath) continue
+        if (state.files.some(file => file.path === filePath)) continue
+        if (state.files.length >= MAX_FILES) {
+          addSystemNote(`每条消息最多 ${MAX_FILES} 个文件附件。`, 'warn')
+          continue
+        }
+        state.files.push({
+          path: filePath,
+          name:
+            typeof item.name === 'string' && item.name
+              ? item.name
+              : filePath.split(/[\\/]/).pop() || filePath,
+        })
+        changed = true
+      }
+    }
+    for (const warning of Array.isArray(message.warnings)
+      ? message.warnings
+      : []) {
+      if (typeof warning === 'string' && warning) {
+        addSystemNote(warning, 'warn')
+      }
+    }
+    if (changed) {
+      renderAttachments()
+      updateSendState()
+    }
+  }
+
+  function mediaTypeForFile(file) {
+    if (!file) return ''
+    if (ALLOWED_IMAGE_TYPES.has(file.type)) return file.type
+    const name = String(file.name || '')
+    const dot = name.lastIndexOf('.')
+    if (dot < 0 || dot === name.length - 1) return ''
+    return IMAGE_MEDIA_TYPES[name.slice(dot + 1).toLowerCase()] || ''
   }
 
   function addImageFile(file) {
     if (!file) return
-    const mediaType = ALLOWED_IMAGE_TYPES.has(file.type) ? file.type : ''
+    const mediaType = mediaTypeForFile(file)
     if (!mediaType) {
       addSystemNote('不支持的图片格式（仅支持 PNG/JPEG/GIF/WebP）。', 'warn')
       return
@@ -2332,18 +2480,266 @@
     }
   }
 
+  function dropTypes(dt) {
+    const types = []
+    try {
+      const raw = dt.types
+      if (raw) {
+        for (let i = 0; i < raw.length; i++) {
+          const value = String(raw[i] || '').toLowerCase()
+          if (value) types.push(value)
+        }
+      }
+    } catch {
+      // Some sandboxes throw on protected dataTransfer access.
+    }
+    try {
+      if (dt.items) {
+        for (const item of Array.from(dt.items)) {
+          if (item && item.kind === 'file' && !types.includes('files')) {
+            types.push('files')
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return types
+  }
+
+  function isAttachmentDrag(event) {
+    if (internalTextDrag) return false
+    const dt = event.dataTransfer
+    if (!dt) return false
+    const types = dropTypes(dt)
+    if (types.length > 0) return true
+    // Some webviews expose no types until drop but still populate files.
+    try {
+      return Boolean(dt.files && dt.files.length > 0)
+    } catch {
+      return false
+    }
+  }
+
+  function collectDropUris(dt) {
+    const uris = []
+    for (const mime of ['application/vnd.code.uri-list', 'text/uri-list']) {
+      let raw = ''
+      try {
+        raw = dt.getData(mime) || ''
+      } catch {
+        raw = ''
+      }
+      if (!raw) continue
+      for (const line of raw.split(/\r?\n/)) {
+        const value = line.trim()
+        if (!value || value.startsWith('#')) continue
+        uris.push(value)
+      }
+    }
+    return uris
+  }
+
+  function collectStrings(value, out, depth) {
+    if (depth > 4) return
+    if (typeof value === 'string') {
+      out.push(value)
+    } else if (Array.isArray(value)) {
+      for (const item of value) collectStrings(item, out, depth + 1)
+    } else if (value && typeof value === 'object') {
+      for (const item of Object.values(value)) collectStrings(item, out, depth + 1)
+    }
+  }
+
+  function collectDropPathsFromData(dt) {
+    const paths = []
+    const uris = []
+    const candidates = []
+    const mimes = new Set([
+      'text/plain',
+      'codefiles',
+      'application/vnd.code.files',
+      'application/vnd.code.uri-list',
+      'text/uri-list',
+    ])
+    for (const type of dropTypes(dt)) {
+      if (type.startsWith('application/vnd.code.')) mimes.add(type)
+    }
+    for (const mime of mimes) {
+      let raw = ''
+      try {
+        raw = dt.getData(mime) || ''
+      } catch {
+        raw = ''
+      }
+      if (!raw) continue
+      const trimmed = raw.trim()
+      if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(trimmed)
+          collectStrings(parsed, candidates, 0)
+          continue
+        } catch {
+          // Fall through to line parsing.
+        }
+      }
+      for (const line of trimmed.split(/\r?\n/)) candidates.push(line)
+    }
+    for (const candidate of candidates) {
+      const value = String(candidate || '')
+        .trim()
+        .replace(/^["']|["']$/g, '')
+      if (!value) continue
+      if (/^file:/i.test(value)) {
+        uris.push(value)
+      } else if (/^(?:[A-Za-z]:[\\/]|[\\/]{1,2})/.test(value)) {
+        paths.push(value)
+      }
+    }
+    return { paths, uris }
+  }
+
+  function collectDropFiles(dt) {
+    const files = []
+    const seen = new Set()
+    const add = file => {
+      if (!file) return
+      const key = `${file.name || ''}:${file.size || 0}:${file.lastModified || 0}`
+      if (seen.has(key)) return
+      seen.add(key)
+      files.push(file)
+    }
+    try {
+      for (const file of Array.from(dt.files || [])) add(file)
+    } catch {
+      // ignore
+    }
+    try {
+      if (dt.items) {
+        for (const item of Array.from(dt.items)) {
+          if (item && item.kind === 'file' && item.getAsFile) {
+            add(item.getAsFile())
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return files
+  }
+
+  function uploadDroppedFile(file) {
+    const name = file.name || 'attachment'
+    if (file.size > MAX_DROP_FILE_BYTES) {
+      addSystemNote(`文件 ${name} 超过 5 MB，已忽略。`, 'warn')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = String(reader.result || '')
+      const comma = result.indexOf(',')
+      if (comma < 0) {
+        addSystemNote(`读取拖入的文件 ${name} 失败。`, 'warn')
+        return
+      }
+      const data = result.slice(comma + 1)
+      if (!data && file.size > 0) {
+        addSystemNote(`读取拖入的文件 ${name} 失败。`, 'warn')
+        return
+      }
+      post({ type: 'dropUploads', files: [{ name, data }] })
+    }
+    reader.onerror = () => {
+      addSystemNote(`读取拖入的文件 ${name} 失败。`, 'warn')
+    }
+    reader.readAsDataURL(file)
+  }
+
+  function handleAttachmentDrop(event) {
+    const dt = event.dataTransfer
+    if (!dt) return
+    const uris = collectDropUris(dt)
+    const fromData = collectDropPathsFromData(dt)
+    for (const uri of fromData.uris) {
+      if (!uris.includes(uri)) uris.push(uri)
+    }
+    const files = collectDropFiles(dt)
+    const paths = []
+    for (const file of files) {
+      if (file && typeof file.path === 'string' && file.path) {
+        paths.push(file.path)
+      }
+    }
+    for (const value of fromData.paths) {
+      if (!paths.includes(value)) paths.push(value)
+    }
+    if (paths.length > 0 || uris.length > 0) {
+      post({ type: 'dropAttachments', paths, uris })
+    }
+    // A uri-list already identifies the dropped resources (VS Code explorer
+    // drags); reading the File objects too would attach them twice.
+    if (uris.length > 0) return
+    let handled = paths.length > 0
+    for (const file of files) {
+      if (!file) continue
+      if (typeof file.path === 'string' && file.path) continue
+      if (mediaTypeForFile(file)) {
+        handled = true
+        addImageFile(file)
+      } else {
+        handled = true
+        uploadDroppedFile(file)
+      }
+    }
+    if (!handled) {
+      let plain = ''
+      try {
+        plain = dt.getData('text/plain') || ''
+      } catch {
+        plain = ''
+      }
+      if (plain) {
+        insertDroppedText(plain)
+        return
+      }
+      const types = dropTypes(dt).join(', ') || 'unknown'
+      addSystemNote(
+        `未能识别拖入的内容（${types}），请改用回形针按钮选择文件。`,
+        'warn',
+      )
+    }
+  }
+
+  function insertDroppedText(text) {
+    const value = String(text || '')
+    if (!value) return
+    const current = dom.input.value
+    const start =
+      dom.input.selectionStart == null ? current.length : dom.input.selectionStart
+    const end =
+      dom.input.selectionEnd == null ? start : dom.input.selectionEnd
+    dom.input.value = current.slice(0, start) + value + current.slice(end)
+    const caret = start + value.length
+    if (dom.input.setSelectionRange) dom.input.setSelectionRange(caret, caret)
+    dom.input.focus()
+    autoResize()
+    updateSendState()
+  }
+
   function sendCurrentInput() {
     const text = dom.input.value.trim()
     const images = state.images.slice()
-    if (!text && images.length === 0) return
+    const files = state.files.slice()
+    if (!text && images.length === 0 && files.length === 0) return
     if (state.status === 'working') return
     closeSlashMenu()
     dom.input.value = ''
     state.images = []
+    state.files = []
     renderAttachments()
     autoResize()
     dom.send.disabled = true
-    post({ type: 'send', text, images })
+    post({ type: 'send', text, images, files })
     setStatus('working')
   }
 
@@ -2354,6 +2750,99 @@
   })
 
   dom.input.addEventListener('paste', handleImagePaste)
+
+  let internalTextDrag = false
+  let dropDepth = 0
+  const setDropOverlay = active => {
+    if (dom.dropOverlay) dom.dropOverlay.hidden = !active
+    if (dom.composer) dom.composer.classList.toggle('drop-target', active)
+  }
+  document.addEventListener(
+    'dragstart',
+    () => {
+      internalTextDrag = true
+    },
+    true,
+  )
+  document.addEventListener(
+    'dragend',
+    () => {
+      internalTextDrag = false
+      dropDepth = 0
+      setDropOverlay(false)
+    },
+    true,
+  )
+  document.addEventListener(
+    'dragenter',
+    event => {
+      if (internalTextDrag || !isAttachmentDrag(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      dropDepth += 1
+      setDropOverlay(true)
+    },
+    true,
+  )
+  document.addEventListener(
+    'dragover',
+    event => {
+      if (internalTextDrag || !isAttachmentDrag(event)) return
+      event.preventDefault()
+      // Keep VS Code's webview host from seeing this drag: it would disable
+      // the iframe's pointer events mid-drag and swallow the drop.
+      event.stopPropagation()
+      try {
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+      } catch {
+        // ignore
+      }
+    },
+    true,
+  )
+  document.addEventListener(
+    'drag',
+    event => {
+      if (internalTextDrag) return
+      event.stopPropagation()
+    },
+    true,
+  )
+  document.addEventListener(
+    'dragleave',
+    event => {
+      if (internalTextDrag || dropDepth === 0) return
+      if (event.relatedTarget === null) {
+        dropDepth = 0
+        setDropOverlay(false)
+        return
+      }
+      dropDepth = Math.max(0, dropDepth - 1)
+      if (dropDepth === 0) setDropOverlay(false)
+    },
+    true,
+  )
+  document.addEventListener(
+    'drop',
+    event => {
+      if (internalTextDrag) return
+      const dt = event.dataTransfer
+      dropDepth = 0
+      setDropOverlay(false)
+      if (!isAttachmentDrag(event)) {
+        const fileCount =
+          dt && dt.files && typeof dt.files.length === 'number'
+            ? dt.files.length
+            : 0
+        const hasUris = dt ? collectDropUris(dt).length > 0 : false
+        if (fileCount === 0 && !hasUris) return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      handleAttachmentDrop(event)
+    },
+    true,
+  )
   dom.input.addEventListener('click', updateSlashMenu)
   dom.input.addEventListener('keyup', event => {
     if (
@@ -2409,7 +2898,11 @@
       if (!button) return
       const index = Number(button.dataset.index)
       if (!Number.isInteger(index)) return
-      state.images.splice(index, 1)
+      if (button.dataset.kind === 'file') {
+        state.files.splice(index, 1)
+      } else {
+        state.images.splice(index, 1)
+      }
       renderAttachments()
       updateSendState()
     })
@@ -2431,6 +2924,12 @@
     if (dom.slashMenu && dom.slashMenu.contains(event.target)) return
     closeSlashMenu()
   })
+
+  if (dom.attach) {
+    dom.attach.addEventListener('click', () => {
+      post({ type: 'pickAttachments' })
+    })
+  }
 
   if (dom.voice) {
     dom.voice.addEventListener('click', () => {

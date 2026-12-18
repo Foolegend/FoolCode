@@ -113,6 +113,11 @@ function getChatHtml(webview, extensionUri) {
         spellcheck="false"
       ></textarea>
       <div class="composer-actions">
+        <button id="attach" class="icon-button attach-button" type="button" title="添加附件" aria-label="添加附件">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.5 4.5 5.6 9.4a1.6 1.6 0 0 0 2.3 2.3l4.9-4.9a2.9 2.9 0 0 0-4.1-4.1L3.4 7.7a4.2 4.2 0 0 0 5.9 5.9l4.2-4.2"></path>
+          </svg>
+        </button>
         <button id="voice" class="icon-button voice-button" type="button" title="语音输入" aria-label="语音输入">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
             <rect x="5.5" y="1.5" width="5" height="8" rx="2.5"></rect>
@@ -126,6 +131,9 @@ function getChatHtml(webview, extensionUri) {
       </div>
       <div id="composer-hint" class="composer-hint"></div>
     </footer>
+    <div id="drop-overlay" class="drop-overlay" hidden>
+      <span>松开以添加附件</span>
+    </div>
   </div>
   <script nonce="${nonce}" src="${katexScriptUri}"></script>
   <script nonce="${nonce}" src="${markedUri}"></script>
