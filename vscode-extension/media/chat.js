@@ -930,6 +930,7 @@
       } else if (block.type === 'thinking') {
         const details = document.createElement('details')
         details.className = 'thinking streaming'
+        details.open = true
         const summary = document.createElement('summary')
         summary.textContent = 'Thinking…'
         const el = document.createElement('div')
@@ -938,12 +939,18 @@
         details.appendChild(el)
         stream.blocks.appendChild(details)
         stream.index = stream.index || new Map()
-        stream.index.set(event.index, {
+        const entry = {
           kind: 'thinking',
           el,
           details,
+          summary,
+          userToggled: false,
           text: block.thinking || '',
+        }
+        summary.addEventListener('click', () => {
+          entry.userToggled = true
         })
+        stream.index.set(event.index, entry)
         scrollToBottom()
       }
       return
@@ -965,7 +972,11 @@
       scrollToBottom()
     } else if (event.type === 'content_block_stop') {
       if (entry.kind === 'text') entry.el.classList.remove('streaming')
-      if (entry.kind === 'thinking') entry.details.classList.remove('streaming')
+      if (entry.kind === 'thinking') {
+        entry.details.classList.remove('streaming')
+        entry.summary.textContent = 'Thinking'
+        if (!entry.userToggled) entry.details.open = false
+      }
     }
   }
 
