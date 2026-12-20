@@ -75,6 +75,7 @@ function getChatHtml(webview, extensionUri) {
       <span id="banner-text"></span>
       <span class="banner-actions">
         <button id="banner-settings" class="link-button">Settings</button>
+        <button id="banner-guide" class="link-button" hidden>配置说明</button>
       </span>
     </div>
 
@@ -84,6 +85,19 @@ function getChatHtml(webview, extensionUri) {
         <div class="welcome-sub">Chat with the agent. Every tool call and permission prompt appears inline.</div>
         <div class="welcome-hints">
           <code>Enter</code> send · <code>Shift+Enter</code> newline · <code>Stop</code> interrupts the current turn
+        </div>
+        <div id="welcome-config" class="welcome-config" hidden>
+          <div class="welcome-config-title">模型配置需要处理</div>
+          <div class="welcome-config-sub">FoolCode 还没有可用的模型配置，或配置有误。</div>
+          <ol class="welcome-config-steps">
+            <li>打开配置文件 <code id="welcome-config-path">~/.fool/settings.json</code>，确认 JSON 格式正确</li>
+            <li>在 <code>providers</code> 中填好 <code>id</code>、<code>models</code>，并把 <code>authToken</code> 的占位值换成你的 API 令牌（或填写 <code>apiKey</code>）</li>
+            <li>保存后点击右上角 <code>＋</code> 新建会话，即可开始对话</li>
+          </ol>
+          <div class="welcome-config-actions">
+            <button id="welcome-open-config" class="link-button">打开 settings.json</button>
+            <button id="welcome-config-guide" class="link-button">查看完整配置说明</button>
+          </div>
         </div>
       </div>
     </main>

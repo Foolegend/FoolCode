@@ -204,10 +204,15 @@ VS Code 不允许扩展的 webview 直接访问麦克风，所以录音在扩展
 
 首次激活时，如果在该文件、进程环境、扩展会加载的任何 `.env`、或 `settings.json` 的
 `providers` 里都没找到凭据，扩展会往 `providers` 写入一个供应商模板
-（`~/.fool/settings.json`，或 `$FOOL_CONFIG_DIR/settings.json`），随后弹出一条通知，
+（`~/.fool/settings.json`，或 `$FOOL_CONFIG_DIR/settings.json`），并弹出配置提示，
 请你去替换占位的 `providers[].authToken`。示例默认指向 MiniMax 提供的兼容端点；
 换成别的供应商时请调整 `baseUrl` 和模型 ID。已有的配置永远不会被覆盖，文件以
 `0600` 权限写入。
+
+在凭据补齐之前，聊天面板会一直显示顶部提示条和欢迎页配置指引，可以直接点
+**打开 settings.json** 或 **查看完整配置说明**；发送消息也会被拦住并给出同样的指引。
+命令面板里也有 `FoolCode: Open Model Settings (settings.json)` 和
+`FoolCode: Model Configuration Guide`。保存 `settings.json` 后提示条会自动消失。
 
 模板里的 `env.FOOL_CODE_AUTO_COMPACT_WINDOW` 为 `1000000`，这是自动压缩阈值的 token
 上限。它是上限而非下限：CLI 取 `min(模型上下文窗口, FOOL_CODE_AUTO_COMPACT_WINDOW)`，

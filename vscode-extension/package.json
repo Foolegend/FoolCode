@@ -28,6 +28,8 @@
     "onCommand:foolcode.resumeSession",
     "onCommand:foolcode.deleteSession",
     "onCommand:foolcode.selectModel",
+    "onCommand:foolcode.openModelConfig",
+    "onCommand:foolcode.modelConfigGuide",
     "onCommand:foolcode.stop",
     "onCommand:foolcode.addFileToInput",
     "onCommand:foolcode.addSelectionToInput",
@@ -86,6 +88,16 @@
       {
         "command": "foolcode.selectModel",
         "title": "Select Model",
+        "category": "FoolCode"
+      },
+      {
+        "command": "foolcode.openModelConfig",
+        "title": "Open Model Settings (settings.json)",
+        "category": "FoolCode"
+      },
+      {
+        "command": "foolcode.modelConfigGuide",
+        "title": "Model Configuration Guide",
         "category": "FoolCode"
       },
       {

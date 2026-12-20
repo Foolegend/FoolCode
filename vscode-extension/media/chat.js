@@ -58,6 +58,7 @@
     banner: document.getElementById('banner'),
     bannerText: document.getElementById('banner-text'),
     bannerSettings: document.getElementById('banner-settings'),
+    bannerGuide: document.getElementById('banner-guide'),
   }
 
   const state = {
@@ -1735,6 +1736,9 @@
     } else if (state.config.cliAvailable === false) {
       dom.hint.textContent =
         'FoolCode CLI is missing — reinstall the extension.'
+    } else if (modelConfigNeedsAttention()) {
+      dom.hint.textContent =
+        '尚未配置模型：请点击顶部提示条打开 settings.json 填写 authToken 或 apiKey。'
     } else {
       dom.hint.textContent = state.lastStats || ''
     }
@@ -1852,17 +1856,71 @@
     dom.changesCaret.textContent = state.changesOpen ? '▾' : '▸'
   }
 
+  function modelConfigNeedsAttention() {
+    const config = state.config && state.config.modelConfig
+    return Boolean(config && config.needsAttention)
+  }
+
+  function modelConfigSettingsPath() {
+    const config = state.config && state.config.modelConfig
+    return (config && config.settingsPath) || '~/.fool/settings.json'
+  }
+
+  function updateBanner() {
+    const cliMissing = !state.config || state.config.cliAvailable === false
+    if (cliMissing) {
+      dom.banner.hidden = false
+      dom.bannerText.textContent =
+        'FoolCode CLI not found. Reinstall the extension (its bundled CLI is missing).'
+      dom.bannerSettings.textContent = 'Settings'
+      dom.bannerSettings.dataset.action = 'settings'
+      if (dom.bannerGuide) dom.bannerGuide.hidden = true
+      return
+    }
+    if (modelConfigNeedsAttention()) {
+      const modelConfig = state.config.modelConfig || {}
+      dom.banner.hidden = false
+      dom.bannerText.textContent =
+        modelConfig.reason === 'invalid-settings'
+          ? `模型配置文件无法解析：请修复 ${modelConfigSettingsPath()} 的 JSON 格式。`
+          : modelConfig.reason === 'invalid-providers'
+            ? `模型供应商配置不完整：请检查 ${modelConfigSettingsPath()} 中的 id、models 和凭据。`
+            : `尚未配置模型：请在 ${modelConfigSettingsPath()} 的 providers 中填入 authToken 或 apiKey。`
+      dom.bannerSettings.textContent = '打开 settings.json'
+      dom.bannerSettings.dataset.action = 'model'
+      if (dom.bannerGuide) dom.bannerGuide.hidden = false
+      return
+    }
+    dom.banner.hidden = true
+  }
+
+  function updateWelcomeConfig() {
+    const guide = document.getElementById('welcome-config')
+    if (!guide) return
+    const needs = modelConfigNeedsAttention()
+    guide.hidden = !needs
+    const pathEl = document.getElementById('welcome-config-path')
+    if (pathEl) pathEl.textContent = modelConfigSettingsPath()
+  }
+
+  function bindWelcomeConfigButtons() {
+    const open = document.getElementById('welcome-open-config')
+    if (open) {
+      open.onclick = () => post({ type: 'openModelConfig' })
+    }
+    const guide = document.getElementById('welcome-config-guide')
+    if (guide) {
+      guide.onclick = () => post({ type: 'openModelConfigGuide' })
+    }
+  }
+
   function applyConfig(config) {
     state.config = config || {}
     if (config && config.permissionMode) {
       dom.permissionMode.value = config.permissionMode
     }
-    const missing = !config || config.cliAvailable === false
-    dom.banner.hidden = !missing
-    if (missing) {
-      dom.bannerText.textContent =
-        'FoolCode CLI not found. Reinstall the extension (its bundled CLI is missing).'
-    }
+    updateBanner()
+    updateWelcomeConfig()
     updateBadges()
     updateComposerHint()
   }
@@ -1992,9 +2050,24 @@
     welcome.innerHTML =
       '<div class="welcome-title">FoolCode</div>' +
       '<div class="welcome-sub">Chat with the agent. Every tool call and permission prompt appears inline.</div>' +
-      '<div class="welcome-hints"><code>Enter</code> send · <code>Shift+Enter</code> newline · <code>Stop</code> interrupts the current turn</div>'
+      '<div class="welcome-hints"><code>Enter</code> send · <code>Shift+Enter</code> newline · <code>Stop</code> interrupts the current turn</div>' +
+      '<div id="welcome-config" class="welcome-config" hidden>' +
+      '<div class="welcome-config-title">模型配置需要处理</div>' +
+      '<div class="welcome-config-sub">FoolCode 还没有可用的模型配置，或配置有误。</div>' +
+      '<ol class="welcome-config-steps">' +
+      '<li>打开配置文件 <code id="welcome-config-path">~/.fool/settings.json</code>，确认 JSON 格式正确</li>' +
+      '<li>在 <code>providers</code> 中填好 <code>id</code>、<code>models</code>，并把 <code>authToken</code> 的占位值换成你的 API 令牌（或填写 <code>apiKey</code>）</li>' +
+      '<li>保存后点击右上角 <code>＋</code> 新建会话，即可开始对话</li>' +
+      '</ol>' +
+      '<div class="welcome-config-actions">' +
+      '<button id="welcome-open-config" class="link-button">打开 settings.json</button>' +
+      '<button id="welcome-config-guide" class="link-button">查看完整配置说明</button>' +
+      '</div>' +
+      '</div>'
     dom.messages.appendChild(welcome)
     dom.welcome = welcome
+    bindWelcomeConfigButtons()
+    updateWelcomeConfig()
   }
 
   // --------------------------------------------------------------- slash menu
@@ -2732,6 +2805,15 @@
     const files = state.files.slice()
     if (!text && images.length === 0 && files.length === 0) return
     if (state.status === 'working') return
+    if (modelConfigNeedsAttention()) {
+      addSystemNote(
+        `尚未配置模型凭据。请打开 ${modelConfigSettingsPath()}，在 providers 中填入 authToken 或 apiKey，保存后再发送。`,
+        'warn',
+      )
+      post({ type: 'modelConfigHelp' })
+      updateBanner()
+      return
+    }
     closeSlashMenu()
     dom.input.value = ''
     state.images = []
@@ -2983,8 +3065,19 @@
     post({ type: 'selectModel', providerId, modelId })
   })
   dom.bannerSettings.addEventListener('click', () => {
-    post({ type: 'openSettings' })
+    if (dom.bannerSettings.dataset.action === 'model') {
+      post({ type: 'openModelConfig' })
+    } else {
+      post({ type: 'openSettings' })
+    }
   })
+  if (dom.bannerGuide) {
+    dom.bannerGuide.addEventListener('click', () => {
+      post({ type: 'openModelConfigGuide' })
+    })
+  }
+  bindWelcomeConfigButtons()
+  updateWelcomeConfig()
 
   dom.messages.addEventListener('scroll', () => {
     state.nearBottom = isNearBottom()

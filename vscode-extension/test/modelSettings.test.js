@@ -14,16 +14,24 @@ const path = require('node:path')
 
 const {
   PROVIDER_TEMPLATE,
+  providerHasCredentials,
+  inspectModelSettings,
   envFileHasCredentials,
   ensureModelSettings,
+  buildModelConfigPrompt,
+  buildModelConfigGuide,
 } = require('../src/modelSettings')
 
-const ENV_KEYS = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']
+const ENV_KEYS = [
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_API_KEY',
+  'FOOL_ANTHROPIC_AUTH_TOKEN',
+  'FOOL_ANTHROPIC_API_KEY',
+]
 const savedEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]))
 
 function clearAuthEnv() {
-  delete process.env.ANTHROPIC_AUTH_TOKEN
-  delete process.env.ANTHROPIC_API_KEY
+  for (const key of ENV_KEYS) delete process.env[key]
 }
 
 function restoreAuthEnv() {
@@ -218,6 +226,110 @@ test('envFileHasCredentials understands prefixes, quotes, and placeholders', () 
 
   assert.strictEqual(envFileHasCredentials(path.join(home, 'missing.env')), false)
   fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('providerHasCredentials checks every token field and expands env refs', () => {
+  assert.strictEqual(
+    providerHasCredentials({
+      authToken: 'REPLACE_WITH_YOUR_TOKEN',
+      apiKey: 'sk-real-key',
+    }),
+    true,
+  )
+  assert.strictEqual(
+    providerHasCredentials({
+      authToken: '${env:FOOLCODE_TEST_MISSING_TOKEN}',
+    }),
+    false,
+  )
+  process.env.FOOLCODE_TEST_MISSING_TOKEN = 'sk-from-env'
+  try {
+    assert.strictEqual(
+      providerHasCredentials({
+        authToken: '${env:FOOLCODE_TEST_MISSING_TOKEN}',
+      }),
+      true,
+    )
+  } finally {
+    delete process.env.FOOLCODE_TEST_MISSING_TOKEN
+  }
+})
+
+test('inspectModelSettings reports missing credentials without writing', () => {
+  clearAuthEnv()
+  const home = tempHome()
+  const settingsPath = path.join(home, 'settings.json')
+  const first = inspectModelSettings(home, [])
+  assert.strictEqual(first.needsAttention, true)
+  assert.strictEqual(first.reason, 'missing-providers')
+  assert.strictEqual(fs.existsSync(settingsPath), false)
+
+  fs.writeFileSync(
+    settingsPath,
+    JSON.stringify({ providers: [PROVIDER_TEMPLATE] }),
+  )
+  const second = inspectModelSettings(home, [])
+  assert.strictEqual(second.needsAttention, true)
+  assert.strictEqual(second.reason, 'missing-credentials')
+  assert.strictEqual(second.settingsPath, settingsPath)
+  assert.strictEqual(fs.existsSync(settingsPath), true)
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('inspectModelSettings flags invalid settings and incomplete providers', () => {
+  clearAuthEnv()
+  const home = tempHome()
+  const settingsPath = path.join(home, 'settings.json')
+  fs.writeFileSync(settingsPath, '{ broken')
+  assert.strictEqual(
+    inspectModelSettings(home, []).reason,
+    'invalid-settings',
+  )
+
+  fs.writeFileSync(
+    settingsPath,
+    JSON.stringify({
+      providers: [{ id: 'minimax', authToken: 'sk-real' }],
+    }),
+  )
+  const missingModels = inspectModelSettings(home, [])
+  assert.strictEqual(missingModels.needsAttention, true)
+  assert.strictEqual(missingModels.reason, 'invalid-providers')
+  fs.rmSync(home, { recursive: true, force: true })
+})
+
+test('prompts explain invalid settings and incomplete providers', () => {
+  const broken = buildModelConfigPrompt({
+    settingsPath: '/tmp/settings.json',
+    reason: 'invalid-settings',
+  })
+  assert.match(broken.message, /无法解析/)
+  assert.match(broken.detail, /JSON/)
+
+  const incomplete = buildModelConfigPrompt({
+    settingsPath: '/tmp/settings.json',
+    reason: 'invalid-providers',
+  })
+  assert.match(incomplete.message, /不完整/)
+  assert.match(incomplete.detail, /models/)
+})
+
+test('first-run prompt and guide explain where to put the token', () => {
+  const { message, detail } = buildModelConfigPrompt({
+    settingsPath: '/tmp/settings.json',
+    created: true,
+    providerLabel: 'MiniMax',
+  })
+  assert.match(message, /\/tmp\/settings\.json/)
+  assert.match(message, /MiniMax/)
+  assert.match(detail, /REPLACE_WITH_YOUR_TOKEN/)
+  assert.match(detail, /authToken/)
+
+  const guide = buildModelConfigGuide({ settingsPath: '/tmp/settings.json' })
+  assert.match(guide, /# FoolCode 模型配置指南/)
+  assert.match(guide, /\/tmp\/settings\.json/)
+  assert.match(guide, /REPLACE_WITH_YOUR_TOKEN/)
+  assert.match(guide, /providers/)
 })
 
 try {

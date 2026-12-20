@@ -16,7 +16,18 @@ const {
   transcribeFile,
   voiceNeedsDownload,
 } = require('./voiceInput')
-const { ensureModelSettings } = require('./modelSettings')
+const {
+  ensureModelSettings,
+  inspectModelSettings,
+  providerHasCredentials,
+  buildModelConfigPrompt,
+  buildModelConfigGuide,
+} = require('./modelSettings')
+const {
+  collectCliErrorText,
+  classifyModelError,
+  buildModelErrorGuidance,
+} = require('./modelErrors')
 const {
   loadProviders,
   readSelection,
@@ -86,6 +97,8 @@ const {
 
 const VIEW_ID = 'foolcode.chatView'
 const OUTPUT_CHANNEL = 'FoolCode'
+const STATUS_BAR_IDLE_TEXT = '$(comment-discussion) FoolCode'
+const STATUS_BAR_IDLE_TOOLTIP = '打开 FoolCode 聊天面板'
 const HISTORY_LIMIT = 400
 const MAX_IMAGES = 5
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -332,6 +345,13 @@ class ChatViewProvider {
     this.voiceRecorder = undefined
     this.voiceState = 'idle'
     this.pickingAttachments = false
+    // First-run model configuration status. Refreshed from disk so a banner
+    // can stay visible until the user fills in a credential.
+    this.modelConfig = undefined
+    this.promptingModelConfig = false
+    // Set after an API failure has already been reported as a config problem
+    // so a result message for the same turn does not prompt twice.
+    this.modelErrorReported = false
   }
 
   findProvider(providerId) {
@@ -384,6 +404,177 @@ class ChatViewProvider {
         : ''
     this.activeModelId = selection.modelId
     return this.providers
+  }
+
+  /** Re-read the model configuration status from disk without writing. */
+  refreshModelConfig(extra = {}) {
+    const config = readConfig()
+    const status = inspectModelSettings(
+      configHomePath(),
+      modelEnvCandidates(config),
+    )
+    this.modelConfig = { ...status, ...extra }
+    return this.modelConfig
+  }
+
+  /**
+   * True when the user still needs to configure a model credential before
+   * sending messages. Checks both the global credential sources and the
+   * currently selected explicit provider.
+   */
+  modelConfigNeedsAttention() {
+    const status = this.modelConfig || this.refreshModelConfig()
+    if (status.needsAttention || status.reason === 'invalid-settings') {
+      return true
+    }
+    const provider = this.findProvider(this.activeProviderId)
+    if (provider && !provider.implicit && !providerHasCredentials(provider)) {
+      return true
+    }
+    return false
+  }
+
+  /** Model-configuration state safe to hand to the webview. */
+  modelConfigPayload() {
+    const status = this.modelConfig || this.refreshModelConfig()
+    const provider = this.findProvider(this.activeProviderId)
+    return {
+      needsAttention: this.modelConfigNeedsAttention(),
+      settingsPath: status.settingsPath || path.join(configHomePath(), 'settings.json'),
+      reason: status.reason || '',
+      providerId: provider ? provider.id : '',
+      providerLabel: provider ? provider.label : '',
+      activeProviderHasCredentials: provider
+        ? providerHasCredentials(provider)
+        : true,
+    }
+  }
+
+  /** Prompt the user to fill in model credentials, with guide actions. */
+  showModelConfigPrompt(options = {}) {
+    const created = Boolean(options.created)
+    if (this.promptingModelConfig) return
+    const status = this.modelConfig || this.refreshModelConfig()
+    if (!options.force && !this.modelConfigNeedsAttention()) return
+    const providerLabel =
+      (status && status.activeProviderLabel) ||
+      (this.findProvider(this.activeProviderId) || {}).label ||
+      ''
+    let message = options.message
+    let detail = options.detail
+    if (!message) {
+      const prompt = buildModelConfigPrompt({
+        settingsPath: status.settingsPath,
+        created,
+        providerLabel,
+        reason: status.reason,
+      })
+      message = prompt.message
+      detail = prompt.detail
+    }
+    const modal = options.modal !== undefined ? Boolean(options.modal) : created
+    const buttons = ['打开 settings.json', '查看配置说明', '稍后']
+
+    this.promptingModelConfig = true
+    const pending = modal
+      ? vscode.window.showWarningMessage(
+          message,
+          { modal: true, detail },
+          ...buttons,
+        )
+      : vscode.window.showWarningMessage(
+          `${message}${detail ? `\n${detail}` : ''}`,
+          ...buttons,
+        )
+    void Promise.resolve(pending)
+      .then(choice => {
+        if (choice === '打开 settings.json') return this.openModelConfig()
+        if (choice === '查看配置说明') return this.openModelConfigGuide()
+        return undefined
+      })
+      .catch(error => {
+        this.output.appendLine(`Model config prompt failed: ${error}`)
+      })
+      .finally(() => {
+        this.promptingModelConfig = false
+      })
+  }
+
+  /**
+   * Detect authentication/model/endpoint failures reported by the CLI/API and
+   * explain which settings field to check. Returns true when handled.
+   */
+  reportModelConfigError(text) {
+    if (this.modelErrorReported) return false
+    const problem = classifyModelError(text)
+    if (!problem) return false
+    this.modelErrorReported = true
+    const status = this.modelConfig || this.refreshModelConfig()
+    const provider = this.findProvider(this.activeProviderId)
+    const providerLabel =
+      (provider && provider.label) || status.activeProviderLabel || ''
+    const settingsPath =
+      status.settingsPath || path.join(configHomePath(), 'settings.json')
+    const { message, detail } = buildModelErrorGuidance(problem, {
+      settingsPath,
+      providerLabel,
+    })
+    this.post(
+      { type: 'notice', text: `${message}\n${detail}` },
+      false,
+    )
+    this.output.appendLine(`[model config] ${problem.title}: ${text}`)
+    this.showModelConfigPrompt({
+      force: true,
+      modal: false,
+      message,
+      detail,
+    })
+    return true
+  }
+
+  /** Open (or create) the CLI settings file holding the providers list. */
+  async openModelConfig() {
+    const config = readConfig()
+    const result = ensureModelSettings(
+      configHomePath(),
+      modelEnvCandidates(config),
+      message => this.output.appendLine(message),
+    )
+    this.refreshModelConfig()
+    this.postConfig()
+    try {
+      const document = await vscode.workspace.openTextDocument(
+        result.settingsPath,
+      )
+      await vscode.window.showTextDocument(document)
+    } catch (error) {
+      void vscode.window.showErrorMessage(
+        `FoolCode: 无法打开 ${result.settingsPath}: ${error}`,
+      )
+    }
+  }
+
+  /** Open the step-by-step markdown guide for configuring a model. */
+  async openModelConfigGuide() {
+    const status = this.modelConfig || this.refreshModelConfig()
+    const providerLabel = status.activeProviderLabel || ''
+    const content = buildModelConfigGuide({
+      settingsPath: status.settingsPath,
+      providerLabel,
+    })
+    try {
+      const document = await vscode.workspace.openTextDocument({
+        language: 'markdown',
+        content,
+      })
+      await vscode.window.showTextDocument(document)
+    } catch (error) {
+      this.output.appendLine(`Could not open the model config guide: ${error}`)
+      void vscode.window.showErrorMessage(
+        `FoolCode: 无法打开模型配置说明: ${error}`,
+      )
+    }
   }
 
   /** The model the session should use right now. */
@@ -544,6 +735,7 @@ class ChatViewProvider {
     // Re-read settings.json so edits made outside VS Code show up the next
     // time the chat is opened, without reloading the window.
     this.loadProviderConfig()
+    this.refreshModelConfig()
     surface.post({ type: 'config', config: this.configPayload() })
     surface.post(this.modelPayload())
     surface.post({ type: 'replay', items: this.history })
@@ -632,9 +824,7 @@ class ChatViewProvider {
     }
     endTurn(this.heartbeat)
     this.toastMilestones.clear()
-    if (this.statusBar) {
-      this.statusBar.hide()
-    }
+    this.updateStatusBar('')
   }
 
   postHeartbeat() {
@@ -648,11 +838,15 @@ class ChatViewProvider {
   updateStatusBar(summary) {
     if (!this.statusBar) return
     if (!summary) {
-      this.statusBar.hide()
+      // Idle state stays visible so FoolCode has a permanent entry point in
+      // the status bar, like the chat button other extensions provide.
+      this.statusBar.text = STATUS_BAR_IDLE_TEXT
+      this.statusBar.tooltip = STATUS_BAR_IDLE_TOOLTIP
+      this.statusBar.show()
       return
     }
-    this.statusBar.text = `$(sync~spin) ${summary}`
-    this.statusBar.tooltip = 'FoolCode 正在执行这一轮'
+    this.statusBar.text = `$(sync~spin) FoolCode · ${summary}`
+    this.statusBar.tooltip = 'FoolCode 正在执行这一轮 — 点击打开聊天面板'
     this.statusBar.show()
   }
 
@@ -813,6 +1007,7 @@ class ChatViewProvider {
       })),
       activeProvider: this.activeProviderId,
       activeModel: this.modelSelection().modelId,
+      modelConfig: this.modelConfigPayload(),
     }
   }
 
@@ -917,6 +1112,15 @@ class ChatViewProvider {
           'workbench.action.openSettings',
           '@ext:foolcode-local.foolcode-vscode',
         )
+        break
+      case 'openModelConfig':
+        void this.openModelConfig()
+        break
+      case 'openModelConfigGuide':
+        void this.openModelConfigGuide()
+        break
+      case 'modelConfigHelp':
+        this.showModelConfigPrompt({ force: true })
         break
       default:
         break
@@ -1051,7 +1255,29 @@ class ChatViewProvider {
     const fileList = normalizeFiles(files)
     if (!userText && imageList.length === 0 && fileList.length === 0) return
 
+    // Never hand a send to the CLI with a placeholder/missing credential; that
+    // only surfaces as a confusing API error. Point the user at the config.
+    this.refreshModelConfig()
+    if (this.modelConfigNeedsAttention()) {
+      const status = this.modelConfig
+      const settingsPath =
+        status && status.settingsPath
+          ? status.settingsPath
+          : path.join(configHomePath(), 'settings.json')
+      this.post(
+        {
+          type: 'notice',
+          text: `尚未配置模型凭据：请在 ${settingsPath} 的 providers 中填入 authToken 或 apiKey，保存后再发送。`,
+        },
+        false,
+      )
+      this.showModelConfigPrompt({ force: true })
+      this.postStatus('idle')
+      return
+    }
+
     this.stopRequested = false
+    this.modelErrorReported = false
     const session = await this.ensureSession()
     if (!session) {
       this.postStatus('idle')
@@ -1378,11 +1604,19 @@ class ChatViewProvider {
         }
         this.post({ type: 'event', event: message })
         return
-      case 'assistant':
+      case 'assistant': {
+        const inner =
+          message.message && typeof message.message === 'object'
+            ? message.message
+            : {}
+        if (inner.isApiErrorMessage || inner.error || message.error) {
+          this.reportModelConfigError(collectCliErrorText(message))
+        }
         this.maybePreviewEdits(message)
         trackPendingToolUses(this.pendingToolUses, message)
         this.post({ type: 'event', event: message })
         return
+      }
       case 'result': {
         if (this.interruptTimer) {
           clearTimeout(this.interruptTimer)
@@ -1395,6 +1629,12 @@ class ChatViewProvider {
         const interrupted =
           this.stopRequested && message.subtype === 'error_during_execution'
         this.stopRequested = false
+        if (
+          !interrupted &&
+          (message.is_error || message.subtype === 'error_during_execution')
+        ) {
+          this.reportModelConfigError(collectCliErrorText(message))
+        }
         this.post({
           type: 'event',
           event: message,
@@ -1592,10 +1832,18 @@ class ChatViewProvider {
       this.postModels()
       return
     }
-    if (provider && !provider.apiKey && !provider.authToken) {
-      void vscode.window.showErrorMessage(
-        `FoolCode: 供应商「${provider.label}」没有配置 apiKey 或 authToken。`,
-      )
+    if (provider && !providerHasCredentials(provider)) {
+      const settingsPath =
+        (this.modelConfig && this.modelConfig.settingsPath) ||
+        path.join(configHomePath(), 'settings.json')
+      void vscode.window
+        .showErrorMessage(
+          `FoolCode: 供应商「${provider.label}」还没有配置可用的 apiKey 或 authToken。请到 ${settingsPath} 中填写，保存后新建会话。`,
+          '打开 settings.json',
+        )
+        .then(choice => {
+          if (choice === '打开 settings.json') return this.openModelConfig()
+        })
       this.postModels()
       return
     }
@@ -3237,6 +3485,10 @@ function activate(context) {
     100,
   )
   statusBar.name = 'FoolCode'
+  statusBar.text = STATUS_BAR_IDLE_TEXT
+  statusBar.tooltip = STATUS_BAR_IDLE_TOOLTIP
+  statusBar.command = 'foolcode.openChat'
+  statusBar.show()
   provider.statusBar = statusBar
   context.subscriptions.push(statusBar)
 
@@ -3282,6 +3534,7 @@ function activate(context) {
     // Pick up the just-written template so the picker is populated right away.
     provider.loadProviderConfig()
   }
+  provider.refreshModelConfig({ created: Boolean(modelConfig.created) })
   if (provider.providers.length > 0) {
     output.appendLine(
       `Model providers: ${provider.providers
@@ -3289,27 +3542,8 @@ function activate(context) {
         .join(', ')}`,
     )
   }
-  if (modelConfig.needsAttention) {
-    const lead = modelConfig.created
-      ? `FoolCode: 已在 ${modelConfig.settingsPath} 的 providers 中写入一个模型供应商模板。`
-      : `FoolCode: ${modelConfig.settingsPath} 的 providers 还没有可用的凭据。`
-    void vscode.window
-      .showWarningMessage(
-        `${lead}请补全 providers[].authToken 或 apiKey（当前为占位值），然后新开会话。`,
-        '打开 settings.json',
-        '稍后',
-      )
-      .then(choice => {
-        if (choice !== '打开 settings.json') return
-        return vscode.workspace
-          .openTextDocument(modelConfig.settingsPath)
-          .then(document => vscode.window.showTextDocument(document))
-          .then(undefined, error => {
-            void vscode.window.showErrorMessage(
-              `FoolCode: 无法打开 ${modelConfig.settingsPath}: ${error}`,
-            )
-          })
-      })
+  if (provider.modelConfigNeedsAttention() || modelConfig.needsAttention) {
+    provider.showModelConfigPrompt({ created: Boolean(modelConfig.created) })
   }
 
   const ideServer = new IdeServer({
@@ -3372,10 +3606,23 @@ function activate(context) {
     output,
     // An edit saved outside the agent's tools never reaches the tracker, so
     // re-read git on save to keep the changed-files list in step with Source
-    // Control.
-    vscode.workspace.onDidSaveTextDocument(() =>
-      provider.refreshChangesFromGit(),
-    ),
+    // Control. Saving the model settings file also clears the config banner.
+    vscode.workspace.onDidSaveTextDocument(document => {
+      provider.refreshChangesFromGit()
+      const settingsPath = path.join(configHomePath(), 'settings.json')
+      if (!samePath(document.uri.fsPath, settingsPath)) return
+      provider.loadProviderConfig()
+      provider.refreshModelConfig()
+      provider.modelErrorReported = false
+      provider.postConfig()
+      provider.postModels()
+      if (!provider.modelConfigNeedsAttention()) {
+        provider.post(
+          { type: 'notice', text: '模型配置已更新，可以开始对话了。' },
+          false,
+        )
+      }
+    }),
     vscode.window.registerWebviewViewProvider(VIEW_ID, provider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
@@ -3395,6 +3642,12 @@ function activate(context) {
     vscode.commands.registerCommand('foolcode.selectModel', async () => {
       await provider.revealDefault()
       await provider.pickModel()
+    }),
+    vscode.commands.registerCommand('foolcode.openModelConfig', async () => {
+      await provider.openModelConfig()
+    }),
+    vscode.commands.registerCommand('foolcode.modelConfigGuide', async () => {
+      await provider.openModelConfigGuide()
     }),
     vscode.languages.registerCodeLensProvider(
       { scheme: 'file' },
