@@ -143,6 +143,58 @@
 
   // ----------------------------------------------------------- markdown render
 
+  // Parse a markdown link target that points at a local file. Supports
+  // relative/absolute paths, file:// URIs and #L12 / :12 line suffixes.
+  function parseFileLink(raw) {
+    let value = String(raw || '').trim()
+    if (!value || value.startsWith('#')) return null
+    if (/^(?:javascript|vbscript|data):/i.test(value)) return null
+
+    let line
+    const hashMatch = value.match(/#(?:L)?(\d+)(?:-L?\d+)?$/)
+    if (hashMatch) {
+      line = Number(hashMatch[1])
+      value = value.slice(0, hashMatch.index)
+    }
+
+    if (/^file:/i.test(value)) {
+      try {
+        const url = new URL(value)
+        value = decodeURIComponent(url.pathname)
+        if (url.hostname && url.hostname !== 'localhost') {
+          value = `//${url.hostname}${value}`
+        }
+        if (/^\/[A-Za-z]:[\\/]/.test(value)) value = value.slice(1)
+      } catch {
+        value = value.replace(/^file:\/\//i, '')
+      }
+    } else if (
+      /^[a-z][a-z0-9+.-]*:/i.test(value) &&
+      !/^[A-Za-z]:[\\/]/.test(value)
+    ) {
+      // Other schemes (http, https, mailto, command, ...) are not files.
+      return null
+    } else {
+      try {
+        value = decodeURIComponent(value)
+      } catch {
+        // keep the raw value
+      }
+    }
+
+    if (line == null) {
+      const colonMatch = value.match(/^(.*?):(\d+)$/)
+      if (colonMatch && !/^[A-Za-z]:[\\/]?$/.test(colonMatch[1])) {
+        value = colonMatch[1]
+        line = Number(colonMatch[2])
+      }
+    }
+
+    value = value.trim()
+    if (!value) return null
+    return { path: value, line }
+  }
+
   function inlineMarkdown(text) {
     return text
       .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -3092,6 +3144,11 @@
       anchor.getAttribute('data-href') || anchor.getAttribute('href') || ''
     if (/^https?:\/\//i.test(url)) {
       post({ type: 'openExternal', url })
+      return
+    }
+    const file = parseFileLink(url)
+    if (file) {
+      post({ type: 'openFile', path: file.path, line: file.line })
     }
   })
 

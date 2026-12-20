@@ -1981,19 +1981,57 @@ class ChatViewProvider {
     })
   }
 
+  async resolveOpenFile(requested, base) {
+    const candidates = []
+    if (path.isAbsolute(requested)) {
+      candidates.push(requested)
+    } else {
+      if (base) candidates.push(path.resolve(base, requested))
+      for (const folder of vscode.workspace.workspaceFolders || []) {
+        candidates.push(path.resolve(folder.uri.fsPath, requested))
+      }
+    }
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) return candidate
+    }
+    if (!path.isAbsolute(requested)) {
+      const normalized = requested.replace(/\\/g, '/').replace(/^\.\//, '')
+      const basename = normalized.split('/').pop()
+      if (basename) {
+        const pattern = `**/${basename.replace(/[\\*?[\]{}()]/g, '\\$&')}`
+        const matches = await vscode.workspace.findFiles(pattern, undefined, 50)
+        const compare = value =>
+          process.platform === 'win32' ? value.toLowerCase() : value
+        const suffix = `/${compare(normalized)}`
+        const exact = matches.find(uri =>
+          compare(uri.fsPath.replace(/\\/g, '/')).endsWith(suffix),
+        )
+        const picked =
+          exact ||
+          (normalized.includes('/')
+            ? undefined
+            : matches
+                .slice()
+                .sort((a, b) => a.fsPath.length - b.fsPath.length)[0])
+        if (picked) return picked.fsPath
+      }
+    }
+    return candidates[0] || requested
+  }
+
   async handleOpenFile(message) {
     const requested = String(message.path || '')
     if (!requested) return
     const config = readConfig()
-    const base = pickCwd(config)
-    const absolute = path.isAbsolute(requested)
-      ? requested
-      : path.resolve(base || '', requested)
+    const absolute = await this.resolveOpenFile(requested, pickCwd(config))
     try {
       const document = await vscode.workspace.openTextDocument(
         vscode.Uri.file(absolute),
       )
-      const line = Number.isFinite(message.line) ? Math.max(0, message.line - 1) : 0
+      const maxLine = Math.max(0, document.lineCount - 1)
+      const line = Number.isFinite(message.line)
+        ? Math.min(Math.max(0, message.line - 1), maxLine)
+        : 0
       const selection = new vscode.Range(line, 0, line, 0)
       await vscode.window.showTextDocument(document, {
         preview: true,
