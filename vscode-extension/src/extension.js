@@ -155,6 +155,7 @@ function readConfig() {
     bunPath: String(config.get('bunPath') || 'bun').trim() || 'bun',
     permissionMode: String(config.get('permissionMode') || 'default'),
     envFile: String(config.get('envFile') || '').trim(),
+    language: String(config.get('language') || '').trim(),
     extraArgs: Array.isArray(config.get('extraArgs')) ? config.get('extraArgs') : [],
     includeSelection: config.get('includeSelection') !== false,
     showEditDiff: config.get('showEditDiff') !== false,
@@ -278,6 +279,23 @@ const IDE_SYSTEM_PROMPT = [
   '- mcp__ide__getDiagnostics({ uri? }) returns language diagnostics for the workspace as JSON.',
   'Use mcp__ide__getDiagnostics after changing code to catch type, lint, and compile errors.',
 ].join(' ')
+
+function languageSystemPrompt(language) {
+  if (!language) return ''
+  return [
+    '# Language',
+    `Always respond in ${language}. Use ${language} for all explanations, comments, and communications with the user, as well as your internal thinking and reasoning. Technical terms and code identifiers should remain in their original form.`,
+  ].join('\n')
+}
+
+function buildAppendSystemPrompt(config, ideAvailable) {
+  return [
+    ideAvailable ? IDE_SYSTEM_PROMPT : '',
+    languageSystemPrompt(config.language),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
 
 class ChatViewProvider {
   constructor(context, output) {
@@ -1413,7 +1431,8 @@ class ChatViewProvider {
         mcpConfig: ideAvailable
           ? JSON.stringify(this.ideServer.mcpConfig)
           : undefined,
-        appendSystemPrompt: ideAvailable ? IDE_SYSTEM_PROMPT : undefined,
+        appendSystemPrompt:
+          buildAppendSystemPrompt(config, ideAvailable) || undefined,
       })
       session.start()
       session.requestInitialize()

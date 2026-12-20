@@ -197,6 +197,11 @@
           "default": "",
           "markdownDescription": "Environment file with model credentials. Defaults to `.env` in the working directory, then in the workspace folders, then `~/.fool/.env`."
         },
+        "foolcode.language": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "回复与思考使用的语言（例如 `中文`、`English`）。留空时沿用 `~/.fool/settings.json` 里的 `language` 设置；设置后在新建会话时生效。"
+        },
         "foolcode.extraArgs": {
           "type": "array",
           "items": {

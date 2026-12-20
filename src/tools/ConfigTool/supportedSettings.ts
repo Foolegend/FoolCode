@@ -120,7 +120,7 @@ export const SUPPORTED_SETTINGS: Record<string, SettingConfig> = {
     source: 'settings',
     type: 'string',
     description:
-      'Preferred language for Fool responses and voice dictation (e.g., "japanese", "spanish")',
+      'Preferred language for Fool responses, explanations, internal thinking/reasoning, and voice dictation (e.g., "japanese", "spanish", "中文")',
   },
   teammateMode: {
     source: 'global',

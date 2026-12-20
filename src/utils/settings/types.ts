@@ -632,7 +632,7 @@ export const SettingsSchema = lazySchema(() =>
         .string()
         .optional()
         .describe(
-          'Preferred language for Fool responses and voice dictation (e.g., "japanese", "spanish")',
+          'Preferred language for Fool responses, explanations, internal thinking/reasoning, and voice dictation (e.g., "japanese", "spanish", "中文")',
         ),
       skipWebFetchPreflight: z
         .boolean()

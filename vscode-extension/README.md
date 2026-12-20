@@ -127,6 +127,7 @@ CLI 会把每次对话持久化到 `~/.fool/projects/<sanitized-cwd>/<session-id
 | `foolcode.bunPath` | `bun` | Bun 可执行文件。在 Windows 上扩展会自动解析 npm 的 `bun.cmd` shim。 |
 | `foolcode.permissionMode` | `default` | CLI 权限模式。也可以在聊天顶部栏切换。 |
 | `foolcode.envFile` | 自动 | 可选，凭据用的 `.env`。未设置时扩展依次查找工作目录、各工作区文件夹、`~/.fool/.env`。`providers` 为空时，这里的路由（`FOOL_ANTHROPIC_*` 或 `ANTHROPIC_*`）会被当作一个隐式供应商。 |
+| `foolcode.language` | 空 | 回复与思考使用的语言（例如 `中文`、`English`）。留空时沿用 `~/.fool/settings.json` 的 `language` 设置。新建会话时生效。 |
 | `foolcode.extraArgs` | `[]` | 额外的 CLI 参数。 |
 | `foolcode.preferredLocation` | `secondarySidebar` | `FoolCode: Open Chat` 打开的位置：右侧边栏或编辑器标签页。 |
 | `foolcode.includeSelection` | `true` | 把当前编辑器选区附加到发出的消息上。 |

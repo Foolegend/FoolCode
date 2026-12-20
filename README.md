@@ -226,6 +226,17 @@ CLI 忽略 `~/.fool/settings.json` 中的 provider 路由 `env` 块，
 - 离线自测时，请传入 `--setting-sources=` 并用本地 mock 覆盖端点，
   以保证检查与真实 API 完全隔离。
 
+### 回复与思考语言
+
+在 `~/.fool/settings.json` 里设置顶层 `language` 字段即可指定回复和内部思考/推理使用的
+语言（例如 `"language": "中文"`）。未设置时不强制语言，模型默认使用英文。
+
+系统提示词中的 `# Language` 段落要求回复、解释、交流以及内部 thinking/reasoning 都使用
+该语言，技术术语和代码标识保持原样（见 `src/constants/prompts.ts`）。
+
+VS Code 扩展另有 `foolcode.language` 设置项，设置后会以追加系统提示词的方式传给新会话；
+两者同时存在时以更强的追加提示为准。
+
 ---
 
 ## 仓库结构
