@@ -336,6 +336,10 @@ class ChatViewProvider {
     // error_during_execution (the CLI reports an aborted request that way)
     // is shown as "Interrupted" instead of a red failure bubble.
     this.stopRequested = false
+    // Messages submitted while a turn is running wait here and are sent one
+    // at a time once the CLI emits the `result` for the current turn.
+    this.queuedMessages = []
+    this.turnActive = false
     this.sessionPromise = null
     this.sessionSwitch = null
     this.sessionEpoch = 0
@@ -765,6 +769,7 @@ class ChatViewProvider {
       surface.post({ type: 'commands', ...this.commandsPayload })
     }
     surface.post({ type: 'status', status: this.status })
+    surface.post({ type: 'queue', items: this.queueForWebview() })
     if (this.voiceState !== 'idle') {
       surface.post({ type: 'voiceState', state: this.voiceState })
     }
@@ -801,6 +806,45 @@ class ChatViewProvider {
     } else {
       this.stopHeartbeat()
     }
+  }
+
+  queueForWebview() {
+    return this.queuedMessages.map(entry => ({
+      text: entry.text,
+      imageCount: entry.images.length,
+      files: entry.files.map(file => file.name),
+    }))
+  }
+
+  postQueue() {
+    this.post({ type: 'queue', items: this.queueForWebview() }, false)
+  }
+
+  enqueuePrompt(entry) {
+    this.queuedMessages.push(entry)
+    this.postQueue()
+  }
+
+  /** Drop queued messages and return how many were discarded. */
+  discardQueuedMessages() {
+    const count = this.queuedMessages.length
+    if (count === 0) return 0
+    this.queuedMessages = []
+    this.postQueue()
+    return count
+  }
+
+  /**
+   * Send the next queued prompt now that the previous turn ended. Returns
+   * true when a message was dispatched (the caller leaves the status alone
+   * so it stays "working" without an idle flicker).
+   */
+  flushNextQueued() {
+    if (this.queuedMessages.length === 0) return false
+    const next = this.queuedMessages.shift()
+    this.postQueue()
+    void this.dispatchPrompt(next)
+    return true
   }
 
   /**
@@ -1290,21 +1334,60 @@ class ChatViewProvider {
         false,
       )
       this.showModelConfigPrompt({ force: true })
-      this.postStatus('idle')
+      if (!this.turnActive && this.status !== 'working') {
+        this.postStatus('idle')
+      }
       return
     }
 
+    // A turn is already running: wait for its result instead of sending the
+    // prompt into the CLI mid-turn (which would cut the current answer short).
+    if (this.turnActive || this.status === 'working') {
+      this.enqueuePrompt({
+        text: userText,
+        images: imageList,
+        files: fileList,
+        selection: readConfig().includeSelection
+          ? this.selectionContext()
+          : '',
+      })
+      return
+    }
+
+    await this.dispatchPrompt({
+      text: userText,
+      images: imageList,
+      files: fileList,
+    })
+  }
+
+  async dispatchPrompt(entry) {
+    const { text: userText, images: imageList, files: fileList } = entry
     this.stopRequested = false
     this.modelErrorReported = false
+    this.turnActive = true
     const session = await this.ensureSession()
     if (!session) {
+      this.turnActive = false
+      if (this.discardQueuedMessages() > 0) {
+        this.post(
+          {
+            type: 'notice',
+            text: 'FoolCode 无法启动，已取消排队中的消息。',
+          },
+          false,
+        )
+      }
       this.postStatus('idle')
       return
     }
 
-    const selection = readConfig().includeSelection
-      ? this.selectionContext()
-      : ''
+    const selection =
+      entry.selection !== undefined
+        ? entry.selection
+        : readConfig().includeSelection
+          ? this.selectionContext()
+          : ''
     const mentionText = buildFileMentions(fileList, this.sessionCwd())
     const promptParts = []
     if (selection) promptParts.push(selection)
@@ -1339,7 +1422,17 @@ class ChatViewProvider {
     this.postStatus('working')
     const written = session.sendUserMessage(content)
     if (!written) {
+      this.turnActive = false
       this.postError('FoolCode process is not ready. Try restarting the session.')
+      if (this.discardQueuedMessages() > 0) {
+        this.post(
+          {
+            type: 'notice',
+            text: 'FoolCode 进程未就绪，已取消排队中的消息。',
+          },
+          false,
+        )
+      }
       this.postStatus('idle')
     }
   }
@@ -1552,9 +1645,11 @@ class ChatViewProvider {
     })
     session.on('error', error => {
       if (this.session !== session) return
+      this.turnActive = false
       this.postError(
         `Failed to start FoolCode: ${error && error.message ? error.message : String(error)}`,
       )
+      this.discardQueuedMessages()
       this.postStatus('idle')
     })
     session.on('exit', ({ code, signal }) => {
@@ -1564,6 +1659,8 @@ class ChatViewProvider {
         this.interruptTimer = null
       }
       this.session = undefined
+      this.turnActive = false
+      this.discardQueuedMessages()
       this.pendingToolUses.clear()
       if (this.disposed) return
       const abnormal = !this.forcingStop && code !== 0 && signal !== 'SIGTERM'
@@ -1659,7 +1756,13 @@ class ChatViewProvider {
           event: message,
           ...(interrupted && { interrupted: true }),
         })
-        this.postStatus('idle')
+        this.turnActive = false
+        if (!this.flushNextQueued()) {
+          this.postStatus('idle')
+        } else {
+          // Keep the UI in "working", but give the next turn a fresh heartbeat.
+          this.stopHeartbeat()
+        }
         return
       }
       default:
@@ -1734,6 +1837,12 @@ class ChatViewProvider {
   handleInterrupt() {
     const session = this.session
     if (!session) return
+    if (this.discardQueuedMessages() > 0) {
+      this.post(
+        { type: 'notice', text: '已取消排队中的消息。' },
+        false,
+      )
+    }
     this.stopRequested = true
     session.interrupt()
     if (this.status !== 'working' && this.status !== 'starting') return
@@ -2174,6 +2283,8 @@ class ChatViewProvider {
     }
     this.forcingStop = false
     this.stopRequested = false
+    this.turnActive = false
+    this.discardQueuedMessages()
     const closing = this.session
       ? this.session.close().catch(() => {})
       : Promise.resolve()
@@ -3726,6 +3837,12 @@ function activate(context) {
     }),
     vscode.commands.registerCommand('foolcode.stop', async () => {
       if (!provider.session) return
+      if (provider.discardQueuedMessages() > 0) {
+        provider.post(
+          { type: 'notice', text: '已取消排队中的消息。' },
+          false,
+        )
+      }
       provider.stopRequested = true
       provider.session.interrupt()
     }),

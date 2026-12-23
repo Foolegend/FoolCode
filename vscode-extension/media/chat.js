@@ -41,6 +41,7 @@
     changesList: document.getElementById('changes-list'),
     changesAcceptAll: document.getElementById('changes-accept-all'),
     changesRejectAll: document.getElementById('changes-reject-all'),
+    queue: document.getElementById('queue'),
     attachments: document.getElementById('attachments'),
     composer: document.getElementById('composer'),
     dropOverlay: document.getElementById('drop-overlay'),
@@ -79,6 +80,7 @@
     changesOpen: true,
     images: [],
     files: [],
+    queue: [],
     controlCommands: [],
     initCommands: [],
     skillNames: new Set(),
@@ -1778,9 +1780,11 @@
       return
     }
     if (state.status === 'working') {
+      const queued = state.queue.length
+      const queueNote = queued > 0 ? ` (${queued} queued)` : ''
       dom.hint.textContent = state.heartbeatSummary
-        ? `FoolCode is working — ${state.heartbeatSummary} — press Stop to interrupt.`
-        : 'FoolCode is working — press Stop to interrupt.'
+        ? `FoolCode is working — ${state.heartbeatSummary} — press Stop to interrupt; Enter queues your next message${queueNote}.`
+        : `FoolCode is working — press Stop to interrupt; Enter queues your next message${queueNote}.`
     } else if (state.status === 'starting') {
       dom.hint.textContent = 'Starting FoolCode…'
     } else if (state.status === 'exited') {
@@ -2086,6 +2090,8 @@
     state.images = []
     state.files = []
     renderAttachments()
+    state.queue = []
+    renderQueue()
     state.controlCommands = []
     state.initCommands = []
     state.skillNames = new Set()
@@ -2354,6 +2360,9 @@
           refreshSlashMenu()
         }
         break
+      case 'queue':
+        setQueue(message.items)
+        break
       case 'heartbeat':
         applyHeartbeat(message.summary)
         break
@@ -2457,10 +2466,9 @@
 
   function updateSendState() {
     dom.send.disabled =
-      state.status === 'working' ||
-      (!dom.input.value.trim() &&
-        state.images.length === 0 &&
-        state.files.length === 0)
+      !dom.input.value.trim() &&
+      state.images.length === 0 &&
+      state.files.length === 0
   }
 
   function renderAttachments() {
@@ -2491,6 +2499,53 @@
       )
       .join('')
     dom.attachments.innerHTML = images + files
+  }
+
+  function renderQueue() {
+    if (!dom.queue) return
+    const items = Array.isArray(state.queue) ? state.queue : []
+    if (items.length === 0) {
+      dom.queue.hidden = true
+      dom.queue.innerHTML = ''
+      return
+    }
+    dom.queue.hidden = false
+    dom.queue.innerHTML = ''
+    const title = document.createElement('div')
+    title.className = 'queue-title'
+    title.textContent = `排队中（${items.length}）`
+    dom.queue.appendChild(title)
+    items.forEach((item, index) => {
+      const row = document.createElement('div')
+      row.className = 'queue-item'
+      const badge = document.createElement('span')
+      badge.className = 'queue-index'
+      badge.textContent = String(index + 1)
+      row.appendChild(badge)
+      const text = document.createElement('span')
+      text.className = 'queue-text'
+      const extras = []
+      if (item.imageCount > 0) extras.push(`${item.imageCount} 张图片`)
+      const files = Array.isArray(item.files) ? item.files : []
+      if (files.length > 0) extras.push(files.join(', '))
+      const body = String(item.text || '') || extras.join(' · ')
+      text.textContent = body
+      text.title = extras.length > 0 ? `${body}\n${extras.join(' · ')}` : body
+      row.appendChild(text)
+      if (extras.length > 0 && item.text) {
+        const meta = document.createElement('span')
+        meta.className = 'queue-meta'
+        meta.textContent = extras.join(' · ')
+        row.appendChild(meta)
+      }
+      dom.queue.appendChild(row)
+    })
+  }
+
+  function setQueue(items) {
+    state.queue = Array.isArray(items) ? items.slice() : []
+    renderQueue()
+    updateComposerHint()
   }
 
   function addPickedAttachments(message) {
@@ -2856,7 +2911,6 @@
     const images = state.images.slice()
     const files = state.files.slice()
     if (!text && images.length === 0 && files.length === 0) return
-    if (state.status === 'working') return
     if (modelConfigNeedsAttention()) {
       addSystemNote(
         `尚未配置模型凭据。请打开 ${modelConfigSettingsPath()}，在 providers 中填入 authToken 或 apiKey，保存后再发送。`,
@@ -2874,7 +2928,11 @@
     autoResize()
     dom.send.disabled = true
     post({ type: 'send', text, images, files })
-    setStatus('working')
+    if (state.status === 'working') {
+      updateSendState()
+    } else {
+      setStatus('working')
+    }
   }
 
   dom.input.addEventListener('input', () => {

@@ -119,6 +119,7 @@ function getChatHtml(webview, extensionUri) {
         </div>
         <div id="changes-list" class="changes-list" hidden></div>
       </div>
+      <div id="queue" class="queue" hidden></div>
       <div id="attachments" class="attachments" hidden></div>
       <textarea
         id="input"
