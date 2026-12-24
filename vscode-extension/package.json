@@ -2,7 +2,7 @@
   "name": "foolcode-vscode",
   "displayName": "FoolCode",
   "description": "Chat with FoolCode inside VS Code, with a live view of every agent step and tool call.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "foolcode-local",
   "license": "UNLICENSED",
   "private": true,

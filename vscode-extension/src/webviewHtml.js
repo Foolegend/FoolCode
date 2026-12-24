@@ -124,7 +124,7 @@ function getChatHtml(webview, extensionUri) {
       <textarea
         id="input"
         rows="1"
-        placeholder="Ask FoolCode to inspect, change, or run something…"
+        placeholder="向 FoolCode 提问，或长按输入框语音输入…"
         spellcheck="false"
       ></textarea>
       <div class="composer-actions">
