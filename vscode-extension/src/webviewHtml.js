@@ -84,7 +84,7 @@ function getChatHtml(webview, extensionUri) {
         <div class="welcome-title">FoolCode</div>
         <div class="welcome-sub">Chat with the agent. Every tool call and permission prompt appears inline.</div>
         <div class="welcome-hints">
-          <code>Enter</code> send · <code>Shift+Enter</code> newline · <code>Stop</code> interrupts the current turn · 长按输入框语音输入
+          <code>Enter</code> send · <code>Shift+Enter</code> newline · <code>Stop</code> interrupts the current turn · 长按语音输入
         </div>
         <div id="welcome-config" class="welcome-config" hidden>
           <div class="welcome-config-title">模型配置需要处理</div>
