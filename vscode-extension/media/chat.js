@@ -30,9 +30,7 @@
     permissions: document.getElementById('permissions'),
     input: document.getElementById('input'),
     send: document.getElementById('send'),
-    stop: document.getElementById('stop'),
     attach: document.getElementById('attach'),
-    voice: document.getElementById('voice'),
     slashMenu: document.getElementById('slash-menu'),
     changes: document.getElementById('changes'),
     changesToggle: document.getElementById('changes-toggle'),
@@ -684,6 +682,8 @@
     dom.hint.textContent = '已添加到输入框'
   }
 
+  let pendingVoiceStop = false
+
   function setVoiceState(next, detail) {
     const value =
       next === 'starting' ||
@@ -694,25 +694,15 @@
         : 'idle'
     state.voice = value
     state.voiceDetail = typeof detail === 'string' ? detail : ''
-    if (dom.voice) {
-      dom.voice.disabled =
-        value === 'starting' ||
-        value === 'transcribing' ||
-        value === 'loading'
-      dom.voice.classList.toggle('recording', value === 'recording')
-      dom.voice.classList.toggle('transcribing', value === 'transcribing')
-      const label =
-        value === 'recording'
-          ? '停止录音'
-          : value === 'transcribing'
-            ? '正在识别语音'
-            : value === 'loading'
-              ? '正在准备语音模型'
-              : value === 'starting'
-                ? '正在启动录音'
-                : '语音输入'
-      dom.voice.title = label
-      dom.voice.setAttribute('aria-label', label)
+    dom.input.classList.toggle('voice-recording', value === 'recording')
+    dom.input.classList.toggle('voice-starting', value === 'starting')
+    if (value === 'recording' && pendingVoiceStop) {
+      // The press was released before recording finished starting.
+      pendingVoiceStop = false
+      post({ type: 'voiceStop' })
+    }
+    if (value !== 'starting' && value !== 'recording') {
+      pendingVoiceStop = false
     }
     updateComposerHint()
   }
@@ -1731,14 +1721,10 @@
     const starting = status === 'starting'
     if (!working && !starting) {
       state.stopping = false
-      dom.stop.disabled = false
-      dom.stop.textContent = 'Stop'
       // A finished/interrupted turn must not leave permission prompts pinned
       // over the transcript.
       clearPermissionCards()
     }
-    // Stop is only meaningful while a turn is actually running.
-    dom.stop.hidden = !working
     // Switching the model mid-turn would either drop the turn (new provider)
     // or land in the middle of it, so the picker waits for a quiet moment.
     dom.modelSelect.disabled = working || starting
@@ -1768,7 +1754,7 @@
       return
     }
     if (state.voice === 'recording') {
-      dom.hint.textContent = '正在录音…再次点击麦克风停止'
+      dom.hint.textContent = '正在录音…松开结束并识别'
       return
     }
     if (state.voice === 'loading') {
@@ -2464,11 +2450,34 @@
     dom.input.style.height = `${Math.min(dom.input.scrollHeight, 200)}px`
   }
 
+  function hasComposerContent() {
+    return (
+      Boolean(dom.input.value.trim()) ||
+      state.images.length > 0 ||
+      state.files.length > 0
+    )
+  }
+
   function updateSendState() {
-    dom.send.disabled =
-      !dom.input.value.trim() &&
-      state.images.length === 0 &&
-      state.files.length === 0
+    const hasContent = hasComposerContent()
+    // One button serves both roles: while a turn is running and the composer
+    // is empty it interrupts the turn; otherwise it sends (or queues).
+    const stopMode = state.stopping || (state.status === 'working' && !hasContent)
+    dom.send.classList.toggle('stop-button', stopMode)
+    dom.send.classList.toggle('send-button', !stopMode)
+    if (stopMode) {
+      dom.send.textContent = state.stopping ? 'Stopping…' : 'Stop'
+      dom.send.title = state.stopping
+        ? 'Interrupt requested'
+        : 'Stop the current turn'
+      dom.send.setAttribute('aria-label', dom.send.textContent)
+      dom.send.disabled = state.stopping
+      return
+    }
+    dom.send.textContent = 'Send'
+    dom.send.title = state.status === 'working' ? 'Queue message' : 'Send'
+    dom.send.setAttribute('aria-label', 'Send')
+    dom.send.disabled = !hasContent
   }
 
   function renderAttachments() {
@@ -3123,24 +3132,94 @@
     })
   }
 
-  if (dom.voice) {
-    dom.voice.addEventListener('click', () => {
-      if (state.voice === 'recording') {
-        post({ type: 'voiceStop' })
-        return
-      }
-      if (state.voice !== 'idle') return
-      post({ type: 'voiceStart' })
-    })
+  // Long-press the composer to talk: holding starts recording, releasing
+  // transcribes the speech into the input at the caret.
+  const VOICE_LONG_PRESS_MS = 500
+  const VOICE_CANCEL_MOVE_PX = 8
+  const voicePress = {
+    timer: null,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    pressing: false,
+    triggered: false,
   }
-  dom.send.addEventListener('click', sendCurrentInput)
-  dom.stop.addEventListener('click', () => {
-    if (state.stopping) return
-    state.stopping = true
-    dom.stop.disabled = true
-    dom.stop.textContent = 'Stopping…'
-    post({ type: 'interrupt' })
-    dom.hint.textContent = 'Interrupt requested…'
+
+  function resetVoicePress() {
+    if (voicePress.timer) {
+      clearTimeout(voicePress.timer)
+      voicePress.timer = null
+    }
+    voicePress.pointerId = null
+    voicePress.pressing = false
+    voicePress.triggered = false
+  }
+
+  function finishVoicePress(event) {
+    if (
+      event &&
+      voicePress.pointerId !== null &&
+      event.pointerId !== voicePress.pointerId
+    ) {
+      return
+    }
+    const triggered = voicePress.triggered
+    resetVoicePress()
+    if (!triggered) return
+    if (state.voice === 'recording') {
+      post({ type: 'voiceStop' })
+    } else {
+      // voiceStart was just posted; wait for recording to begin, then stop.
+      pendingVoiceStop = true
+    }
+  }
+
+  dom.input.addEventListener('pointerdown', event => {
+    if (state.voice !== 'idle') return
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    resetVoicePress()
+    voicePress.pointerId = event.pointerId
+    voicePress.startX = event.clientX
+    voicePress.startY = event.clientY
+    voicePress.pressing = true
+    voicePress.timer = setTimeout(() => {
+      voicePress.timer = null
+      if (!voicePress.pressing || state.voice !== 'idle') return
+      voicePress.triggered = true
+      pendingVoiceStop = false
+      post({ type: 'voiceStart' })
+      updateComposerHint()
+    }, VOICE_LONG_PRESS_MS)
+  })
+  window.addEventListener('pointermove', event => {
+    if (!voicePress.pressing || !voicePress.timer) return
+    const dx = event.clientX - voicePress.startX
+    const dy = event.clientY - voicePress.startY
+    if (Math.hypot(dx, dy) > VOICE_CANCEL_MOVE_PX) {
+      // The user is selecting text, not holding to talk.
+      clearTimeout(voicePress.timer)
+      voicePress.timer = null
+      voicePress.pressing = false
+    }
+  })
+  window.addEventListener('pointerup', finishVoicePress)
+  window.addEventListener('pointercancel', finishVoicePress)
+  window.addEventListener('blur', () => finishVoicePress())
+  dom.input.addEventListener('contextmenu', event => {
+    if (voicePress.triggered || state.voice !== 'idle') {
+      event.preventDefault()
+    }
+  })
+  dom.send.addEventListener('click', () => {
+    if (dom.send.classList.contains('stop-button')) {
+      if (state.stopping) return
+      state.stopping = true
+      updateSendState()
+      post({ type: 'interrupt' })
+      dom.hint.textContent = 'Interrupt requested…'
+      return
+    }
+    sendCurrentInput()
   })
   dom.newSession.addEventListener('click', () => {
     post({ type: 'newSession' })

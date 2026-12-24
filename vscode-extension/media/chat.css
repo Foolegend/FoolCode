@@ -1468,28 +1468,23 @@ textarea:focus-visible {
   gap: 8px;
 }
 
-.attach-button,
-.voice-button {
+.attach-button {
   color: var(--vscode-foreground);
   background: transparent;
 }
 
-.voice-button.recording {
-  color: var(--vscode-editorError-foreground, #f14c4c);
-  border-color: var(--vscode-editorError-foreground, #f14c4c);
-  animation: voice-pulse 1.2s ease-in-out infinite;
-}
-
-.voice-button:disabled,
 .attach-button:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
-@keyframes voice-pulse {
-  50% {
-    opacity: 0.4;
-  }
+#input.voice-recording {
+  border-color: var(--vscode-editorError-foreground, #f14c4c);
+  box-shadow: 0 0 0 1px var(--vscode-editorError-foreground, #f14c4c);
+}
+
+#input.voice-starting {
+  border-color: var(--vscode-descriptionForeground);
 }
 
 .send-button {
@@ -1513,6 +1508,16 @@ textarea:focus-visible {
   border-color: var(--vscode-editorError-foreground, #f14c4c);
   background: transparent;
   padding: 3px 14px;
+}
+
+.stop-button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--vscode-editorError-foreground, #f14c4c);
+}
+
+.stop-button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .composer-hint {

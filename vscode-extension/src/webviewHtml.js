@@ -84,7 +84,7 @@ function getChatHtml(webview, extensionUri) {
         <div class="welcome-title">FoolCode</div>
         <div class="welcome-sub">Chat with the agent. Every tool call and permission prompt appears inline.</div>
         <div class="welcome-hints">
-          <code>Enter</code> send · <code>Shift+Enter</code> newline · <code>Stop</code> interrupts the current turn
+          <code>Enter</code> send · <code>Shift+Enter</code> newline · <code>Stop</code> interrupts the current turn · 长按输入框语音输入
         </div>
         <div id="welcome-config" class="welcome-config" hidden>
           <div class="welcome-config-title">模型配置需要处理</div>
@@ -133,16 +133,7 @@ function getChatHtml(webview, extensionUri) {
             <path d="M10.5 4.5 5.6 9.4a1.6 1.6 0 0 0 2.3 2.3l4.9-4.9a2.9 2.9 0 0 0-4.1-4.1L3.4 7.7a4.2 4.2 0 0 0 5.9 5.9l4.2-4.2"></path>
           </svg>
         </button>
-        <button id="voice" class="icon-button voice-button" type="button" title="语音输入" aria-label="语音输入">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="5.5" y="1.5" width="5" height="8" rx="2.5"></rect>
-            <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0"></path>
-            <path d="M8 12v2.5"></path>
-            <path d="M5.5 14.5h5"></path>
-          </svg>
-        </button>
-        <button id="stop" class="stop-button" hidden>Stop</button>
-        <button id="send" class="send-button" disabled>Send</button>
+        <button id="send" class="send-button" type="button" disabled>Send</button>
       </div>
       <div id="composer-hint" class="composer-hint"></div>
     </footer>
