@@ -65,7 +65,8 @@ export function getAttributionTexts(): AttributionTexts {
   }
 
   const defaultAttribution = `🤖 Generated with [Fool Code](${PRODUCT_URL})`
-  const defaultCommit = 'Co-Authored-By: Fool Code <noreply@foolcode.dev>'
+  const defaultCommit =
+    'Co-Authored-By: Foolegend <ouyangqinfeiyan@126.com>'
 
   const settings = getInitialSettings()
 
